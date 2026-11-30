@@ -4,7 +4,8 @@
 -- Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
 -- `pr-<number>`, tagged "review", whose agent gets the PR's description and
--- changed files as its first prompt. `o` opens the PR in the browser.
+-- changed files as context and waits for your direction rather than starting
+-- a review. `o` opens the PR in the browser.
 -- Matching is a heuristic: a workspace counts once wsx has seen its PR, and
 -- any `pr-<number>` workspace counts whatever its branch.
 --
@@ -25,9 +26,14 @@ local ROWS = [[
   | @tsv
 ]]
 
+-- Tells the agent to wait so you can steer it: wording like "Review this PR"
+-- would set off a review skill before you've said anything.
+local HOLD = "Don't start reviewing or run any review skill yet. Read this, "
+  .. "reply with one line saying you have the context, and wait for my instructions."
+
 -- The new workspace's prompt: the PR's details, description and files.
 local PROMPT = [[
-  "Review GitHub pull request #\(.number): \(.title)\n\n"
+  "Context for GitHub pull request #\(.number): \(.title)\n\n"
   + "Author: \(.author.login | ltrimstr("app/"))\n"
   + "Branch: \(.headRefName) → \(.baseRefName)\n"
   + "URL: \(.url)\n"
@@ -177,12 +183,13 @@ return {
           for _, p in ipairs(c and c.prs or {}) do
             if p.num == id then pr = p end
           end
-          prompt = "Review GitHub pull request #" .. id
+          prompt = "Context for GitHub pull request #" .. id
             .. (pr and (": " .. pr.title .. " (by " .. pr.author .. ")") or "")
             .. ".\n\n(Its details couldn't be fetched: "
             .. (r.stderr:match("[^\n]+") or "gh failed")
-            .. ". Run `gh pr view " .. id .. "` and `gh pr diff " .. id .. "`.)"
+            .. ". `gh pr view " .. id .. "` and `gh pr diff " .. id .. "` show them.)"
         end
+        prompt = HOLD .. "\n\n" .. prompt
         wsx.create_workspace({ name = slug(id), tags = { "review" }, prompt = prompt })
       end,
     },
