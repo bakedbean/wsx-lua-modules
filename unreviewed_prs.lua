@@ -1,6 +1,6 @@
 -- The repo's open pull requests that nobody has reviewed yet, via `gh`:
--- number, title, author, changed-file count and how long ago each was
--- opened, oldest first.
+-- number, title, author, changed-file count, lines added and removed and
+-- how long ago each was opened, oldest first.
 -- Drafts are left out. Tab to the module, pick one with j/k, and press
 -- Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
@@ -23,7 +23,8 @@ local SEARCH = "review:none draft:false sort:created-asc"
 local ROWS = [[
   .[]
   | [.number, (.title | gsub("[\t\n\r]+"; " ")), (.author.login | ltrimstr("app/")),
-     ((now - (.createdAt | fromdateiso8601)) | floor), .changedFiles]
+     ((now - (.createdAt | fromdateiso8601)) | floor), .changedFiles,
+     .additions, .deletions]
   | @tsv
 ]]
 
@@ -69,7 +70,7 @@ local function fetch()
     "--state", "open",
     "--search", SEARCH,
     "--limit", tostring(SHOWN),
-    "--json", "number,title,author,createdAt,changedFiles",
+    "--json", "number,title,author,createdAt,changedFiles,additions,deletions",
     "--jq", ROWS,
   }, { timeout = 20 })
   if not ok then return nil, "couldn't run gh (is it installed?)" end
@@ -77,11 +78,12 @@ local function fetch()
   if r.code ~= 0 then return nil, (r.stderr:match("[^\n]+") or "gh failed") end
   local prs = {}
   for line in r.stdout:gmatch("[^\n]+") do
-    local num, title, author, age, files =
-      line:match("^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)$")
+    local num, title, author, age, files, adds, dels = line:match(
+      "^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)\t(%d+)\t(%d+)$")
     if num then
       prs[#prs + 1] = {
         num = num, title = title, author = author, age = tonumber(age), files = files,
+        adds = adds, dels = dels,
       }
     end
   end
@@ -143,25 +145,33 @@ return {
     for _, pr in ipairs(c.prs) do
       local num = "#" .. pr.num .. " "
       local age = pr.age + since
-      local who = "  " .. pr.author .. " · "
-      local files = pr.files .. "f · "
-      local when = ago(age)
-      local room = width - len(num) - len(who) - len(files) - len(when)
-      if room < 8 then
-        -- Too narrow for everything: drop the author before the title.
-        who = "  "
-        room = width - len(num) - len(who) - len(files) - len(when)
-      end
-      local title = fit(pr.title, math.max(room, 0))
-      local pad = string.rep(" ", math.max(room - len(title), 0))
-      lines[#lines + 1] = {
-        id = pr.num,
-        { num, "code" },
-        title .. pad,
-        { who, "path" },
-        { files, "dim" },
-        { when, age_style(age) },
+      local tail = {
+        { "  " .. pr.author .. " · ", "path" },
+        { pr.files .. "f ", "dim" },
+        { "+" .. pr.adds .. " ", "ok" },
+        { "−" .. pr.dels, "err" },
+        { " · ", "dim" },
+        { ago(age), age_style(age) },
       }
+      local function room()
+        local r = width - len(num)
+        for _, seg in ipairs(tail) do r = r - len(seg[1]) end
+        return r
+      end
+      -- Too narrow for everything: drop the author, then the line diff,
+      -- before squeezing the title.
+      if room() < 8 then tail[1][1] = "  " end
+      if room() < 8 then
+        table.remove(tail, 4)
+        table.remove(tail, 3)
+        tail[2][1] = pr.files .. "f"
+      end
+      local left = room()
+      local title = fit(pr.title, math.max(left, 0))
+      local line = { id = pr.num, { num, "code" },
+        title .. string.rep(" ", math.max(left - len(title), 0)) }
+      for _, seg in ipairs(tail) do line[#line + 1] = seg end
+      lines[#lines + 1] = line
     end
     if #c.prs == 0 and not c.err then
       lines[#lines + 1] = { { fit("no unreviewed pull requests", width), "ok" } }
