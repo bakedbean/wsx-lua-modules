@@ -16,6 +16,7 @@
 
 local EVERY = 60 -- seconds between fetches
 local SHOWN = 50 -- pull requests listed
+local AUTHOR = 16 -- widest the author column gets
 
 -- `review:none` matches PRs without any submitted review; requested
 -- reviewers who haven't responded yet don't count as a review.
@@ -92,6 +93,12 @@ end
 
 local function len(text) return utf8.len(text) or #text end
 
+-- Pads `text` with spaces to `n` columns, on the left when `right`.
+local function pad(text, n, right)
+  local gap = string.rep(" ", math.max(n - len(text), 0))
+  return right and gap .. text or text .. gap
+end
+
 local function fit(text, room)
   if room < 1 then return "" end
   if len(text) <= room then return text end
@@ -142,35 +149,45 @@ return {
     if c.err then lines[#lines + 1] = { { fit(c.err, width), "err" } } end
     -- Ages count from the fetch, so add the time since then.
     local since = os.time() - c.fetched
+    -- Lay rows out as a table: every column is as wide as its widest cell,
+    -- and the title takes what's left.
+    local rows = {}
+    local w = { num = 0, who = 0, files = 0, adds = 0, dels = 0, when = 0 }
     for _, pr in ipairs(c.prs) do
-      local num = "#" .. pr.num .. " "
       local age = pr.age + since
-      local tail = {
-        { "  " .. pr.author .. " · ", "path" },
-        { pr.files .. "f ", "dim" },
-        { "+" .. pr.adds .. " ", "ok" },
-        { "−" .. pr.dels, "err" },
-        { " · ", "dim" },
-        { ago(age), age_style(age) },
+      local r = {
+        pr = pr, age = age, num = "#" .. pr.num, who = fit(pr.author, AUTHOR),
+        files = pr.files .. "f", adds = "+" .. pr.adds, dels = "−" .. pr.dels,
+        when = ago(age),
       }
-      local function room()
-        local r = width - len(num)
-        for _, seg in ipairs(tail) do r = r - len(seg[1]) end
-        return r
+      for k in pairs(w) do w[k] = math.max(w[k], len(r[k])) end
+      rows[#rows + 1] = r
+    end
+    -- { column, style, right-aligned }; the age's style varies by row.
+    local cols = {
+      { "who", "path" }, { "files", "dim", true }, { "adds", "ok", true },
+      { "dels", "err", true }, { "when", nil, true },
+    }
+    local function room()
+      local r = width - w.num - 1
+      for _, col in ipairs(cols) do r = r - 2 - w[col[1]] end
+      return r
+    end
+    -- Too narrow for every column: drop the author, then the line diff,
+    -- before squeezing the title.
+    if room() < 8 then table.remove(cols, 1) end
+    if room() < 8 and cols[1][1] == "files" then
+      table.remove(cols, 3)
+      table.remove(cols, 2)
+    end
+    local left = math.max(room(), 0)
+    for _, r in ipairs(rows) do
+      local line = { id = r.pr.num, { pad(r.num, w.num) .. " ", "code" },
+        pad(fit(r.pr.title, left), left) }
+      for _, col in ipairs(cols) do
+        local k = col[1]
+        line[#line + 1] = { "  " .. pad(r[k], w[k], col[3]), col[2] or age_style(r.age) }
       end
-      -- Too narrow for everything: drop the author, then the line diff,
-      -- before squeezing the title.
-      if room() < 8 then tail[1][1] = "  " end
-      if room() < 8 then
-        table.remove(tail, 4)
-        table.remove(tail, 3)
-        tail[2][1] = pr.files .. "f"
-      end
-      local left = room()
-      local title = fit(pr.title, math.max(left, 0))
-      local line = { id = pr.num, { num, "code" },
-        title .. string.rep(" ", math.max(left - len(title), 0)) }
-      for _, seg in ipairs(tail) do line[#line + 1] = seg end
       lines[#lines + 1] = line
     end
     if #c.prs == 0 and not c.err then
