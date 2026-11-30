@@ -1,5 +1,6 @@
 -- The repo's open pull requests that nobody has reviewed yet, via `gh`:
--- number, title, author and how long ago each was opened, oldest first.
+-- number, title, author, changed-file count and how long ago each was
+-- opened, oldest first.
 -- Drafts are left out. Tab to the module, pick one with j/k, and press
 -- Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
@@ -22,7 +23,7 @@ local SEARCH = "review:none draft:false sort:created-asc"
 local ROWS = [[
   .[]
   | [.number, (.title | gsub("[\t\n\r]+"; " ")), (.author.login | ltrimstr("app/")),
-     ((now - (.createdAt | fromdateiso8601)) | floor)]
+     ((now - (.createdAt | fromdateiso8601)) | floor), .changedFiles]
   | @tsv
 ]]
 
@@ -68,7 +69,7 @@ local function fetch()
     "--state", "open",
     "--search", SEARCH,
     "--limit", tostring(SHOWN),
-    "--json", "number,title,author,createdAt",
+    "--json", "number,title,author,createdAt,changedFiles",
     "--jq", ROWS,
   }, { timeout = 20 })
   if not ok then return nil, "couldn't run gh (is it installed?)" end
@@ -76,9 +77,12 @@ local function fetch()
   if r.code ~= 0 then return nil, (r.stderr:match("[^\n]+") or "gh failed") end
   local prs = {}
   for line in r.stdout:gmatch("[^\n]+") do
-    local num, title, author, age = line:match("^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)$")
+    local num, title, author, age, files =
+      line:match("^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)$")
     if num then
-      prs[#prs + 1] = { num = num, title = title, author = author, age = tonumber(age) }
+      prs[#prs + 1] = {
+        num = num, title = title, author = author, age = tonumber(age), files = files,
+      }
     end
   end
   return prs
@@ -139,22 +143,24 @@ return {
     for _, pr in ipairs(c.prs) do
       local num = "#" .. pr.num .. " "
       local age = pr.age + since
-      local meta = "  " .. pr.author .. " · " .. ago(age)
-      local room = width - len(num) - len(meta)
+      local who = "  " .. pr.author .. " · "
+      local files = pr.files .. "f · "
+      local when = ago(age)
+      local room = width - len(num) - len(who) - len(files) - len(when)
       if room < 8 then
         -- Too narrow for everything: drop the author before the title.
-        meta = "  " .. ago(age)
-        room = width - len(num) - len(meta)
+        who = "  "
+        room = width - len(num) - len(who) - len(files) - len(when)
       end
       local title = fit(pr.title, math.max(room, 0))
       local pad = string.rep(" ", math.max(room - len(title), 0))
-      local author_end = #meta - #ago(age)
       lines[#lines + 1] = {
         id = pr.num,
         { num, "code" },
         title .. pad,
-        { meta:sub(1, author_end), "path" },
-        { meta:sub(author_end + 1), age_style(age) },
+        { who, "path" },
+        { files, "dim" },
+        { when, age_style(age) },
       }
     end
     if #c.prs == 0 and not c.err then
