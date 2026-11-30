@@ -1,0 +1,96 @@
+# wsx Lua modules
+
+Open source Lua modules for the wsx dashboard detail bar. Each file is a self-contained module: copy it into your modules directory, add its name to a detail bar container, and it renders alongside the built-in panels.
+
+## Modules
+
+| Module | What it shows | Needs |
+| --- | --- | --- |
+| [`ccusage`](ccusage.lua) | Coding-agent spend from [ccusage](https://github.com/ryoppippi/ccusage): today's cost by model, the active 5-hour billing block, and the month so far. Refreshes once a minute, shared across workspaces. | `ccusage`, or `bunx`/`npx` to run it |
+| [`unreviewed_prs`](unreviewed_prs.lua) | The repo's open, non-draft PRs with no review yet, oldest first. `j`/`k` to pick, Enter opens the PR's workspace (or creates a `pr-<number>` workspace tagged `review` with the PR as the agent's first prompt), `o` opens it in the browser. | `gh`, signed in (`gh auth login`) |
+| [`support_tickets`](support_tickets.lua) | Open ElloCharlie support conversations, split into "My Conversations" and "Open Conversations". Enter starts a workspace tagged `support` with the conversation as the agent's first prompt; `o` opens it in the browser. | `curl`, `jq`, an ElloCharlie API key (see below) |
+| [`live_status`](live_status.lua) | Test module: workspace status, diff and git counts, PR, HEAD commit and a render counter. Useful for checking that data-triggered re-renders work. | — |
+
+Each module's header comment documents its behavior and setup in full.
+
+## Install by hand
+
+1. Copy the module into your wsx modules directory. The file name (minus `.lua`) is the module's name:
+
+   ```sh
+   mkdir -p ~/.config/wsx/modules
+   cp unreviewed_prs.lua ~/.config/wsx/modules/
+   ```
+
+2. Add the module's name to a container in `detail_bar_config`. Each inner array of `containers` is one container; list a module next to the built-in ones (`session_summary`, `recent_chat`, `git`) or in a container of its own:
+
+   ```sh
+   wsx config edit detail_bar_config
+   ```
+
+   ```json
+   {
+     "containers": [
+       ["session_summary"],
+       ["recent_chat"],
+       ["git", "unreviewed_prs"],
+       ["ccusage"]
+     ]
+   }
+   ```
+
+   Modules with `scope = "both"` (`ccusage`, `unreviewed_prs`, `support_tickets`) also work in a repo header's bar. In a repo header, Enter actions create workspaces in that repo.
+
+3. Do any module-specific setup (below), then open the wsx dashboard. Tab to a module to use its keys.
+
+### Module-specific setup
+
+- **`unreviewed_prs`**: run `gh auth login` once.
+- **`ccusage`**: nothing, if `ccusage`, `bunx` or `npx` is on your `PATH`.
+- **`support_tickets`**: create an API key with the `conversations:read` and `users:read` scopes (ElloCharlie Settings > API Keys) and write it to a header file only you can read, so it never appears in `ps`:
+
+  ```sh
+  (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/ellocharlie-header)
+  ```
+
+## Install with an AI agent
+
+Any coding agent with shell access (Claude Code, Codex, etc.) can do the install. Point it at this repo and say which modules you want, for example:
+
+> Install the `unreviewed_prs` and `ccusage` modules from https://github.com/bakedbean/wsx-lua-modules into my wsx detail bar. Copy each `.lua` file into `~/.config/wsx/modules/`, read the module's header comment for its requirements, then add it to `detail_bar_config` with `wsx config get detail_bar_config` / `wsx config set detail_bar_config @<file>`. Put `unreviewed_prs` in the same container as `git` and `ccusage` in a new container. Keep my existing containers and settings. Check that the module's dependencies are installed and tell me about any setup I need to do myself.
+
+Tips for prompting:
+
+- Ask the agent to **keep your existing config** and only add to `containers`; `wsx config set` replaces the whole value.
+- Ask it to **read the module's header comment** first. That's where the dependencies and setup steps live.
+- Do secret setup (like the `support_tickets` API key) yourself rather than pasting keys into the chat.
+- To customize a module (refresh interval, row count, filters), ask the agent to edit the constants at the top of the copied file, such as `EVERY`, `SHOWN` or `SEARCH` in `unreviewed_prs.lua`.
+
+## Writing your own
+
+A module is a Lua file that returns a table:
+
+```lua
+return {
+  title = "MY MODULE",
+  description = "One line shown in module listings",
+  scope = "both",      -- also usable in a repo header's bar
+  interval = 60,       -- seconds between timed re-renders
+
+  -- Return a list of lines; each line is a list of { text, style } spans.
+  render = function(ctx, width)
+    return { { { "hello ", "dim" }, { ctx.status or "", "ok" } } }
+  end,
+
+  -- Optional keys available when the module is focused.
+  actions = {
+    enter = { label = "open", run = function(ctx, id) --[[ ... ]] end },
+  },
+}
+```
+
+`ctx` carries the workspace's state (`status`, `diff`, `git`, `pr`, `repo`, `workspaces`), and the `wsx` global provides `wsx.exec`, `wsx.open_workspace` and `wsx.create_workspace`. The modules here are working examples of each.
+
+## License
+
+[MIT](LICENSE)
