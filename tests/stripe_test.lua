@@ -88,4 +88,48 @@ test("failed_refresh_keeps_rows", function()
   assert(find(lines, "Ada Lovelace"), "previous rows dropped")
 end)
 
+test("o_opens_live_payment", function()
+  local mod = load()
+  mod.actions.o.run({}, "ch_jpy")
+  assert(H.opened()[1] == "https://dashboard.stripe.com/payments/pi_ch_jpy", tostring(H.opened()[1]))
+end)
+
+test("o_opens_test_dispute", function()
+  local mod = load()
+  mod.actions.o.run({}, "dp_b")
+  assert(H.opened()[1] == "https://dashboard.stripe.com/test/disputes/dp_b", tostring(H.opened()[1]))
+end)
+
+test("o_on_attention_failure_row", function()
+  local mod = load()
+  mod.actions.o.run({}, "failed:ch_fail1")
+  assert(H.opened()[1] == "https://dashboard.stripe.com/payments/pi_ch_fail1", tostring(H.opened()[1]))
+end)
+
+test("enter_creates_stripe_workspace", function()
+  local mod = load()
+  mod.actions.enter.run({}, "dp_a")
+  local c = H.created[1]
+  assert(#H.created == 1 and c.tags[1] == "stripe" and #c.tags == 1, "tags")
+  assert(c.name == "dp-a", c.name)
+  for _, want in ipairs({ "$50.00", "fraudulent", "Ada Lovelace", "due in 2d",
+                          "https://dashboard.stripe.com/disputes/dp_a" }) do
+    assert(c.prompt:find(want, 1, true), "prompt lacks " .. want .. ":\n" .. c.prompt)
+  end
+end)
+
+test("enter_on_failed_charge", function()
+  local mod = load()
+  mod.actions.enter.run({}, "failed:ch_fail1")
+  local c = H.created[1]
+  assert(c.name == "ch-fail1", c.name)
+  assert(c.prompt:find("insufficient_funds", 1, true) and c.prompt:find("Grace Hopper", 1, true), c.prompt)
+end)
+
+test("action_on_vanished_id_errors", function()
+  local mod = load()
+  local ok, e = pcall(mod.actions.o.run, {}, "ch_gone")
+  assert(not ok and tostring(e):find("next refresh", 1, true), tostring(e))
+end)
+
 H.done()

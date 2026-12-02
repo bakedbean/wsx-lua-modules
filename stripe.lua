@@ -13,6 +13,9 @@
 --   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
 --
 -- Needs `curl` and `jq`. Looks at the latest 100 charges and 100 disputes.
+-- Tab to the module, pick a row with j/k: `o` opens it in the Stripe
+-- dashboard, Enter starts a workspace tagged "stripe" with its details as
+-- the agent's first prompt.
 
 local API = "https://api.stripe.com/v1"
 local HEADER = (os.getenv("HOME") or "") .. "/.config/wsx/stripe-header"
@@ -191,18 +194,17 @@ end
 
 local function who(item) return item.customer ~= "" and item.customer or "—" end
 
+-- A dispute's evidence deadline as a { text, style } span.
+local function deadline(d, now)
+  if not d.due then return { "no deadline", "dim" } end
+  if d.due <= now then return { "evidence overdue", "attention" } end
+  local left = d.due - now
+  return { "evidence due in " .. span(left), left < URGENT and "attention" or "warn" }
+end
+
 local function dispute_row(d, now)
-  local deadline
-  if not d.due then
-    deadline = { "no deadline", "dim" }
-  elseif d.due <= now then
-    deadline = { "evidence overdue", "attention" }
-  else
-    local left = d.due - now
-    deadline = { "evidence due in " .. span(left), left < URGENT and "attention" or "warn" }
-  end
   return {
-    { "⚠ ", "attention" }, { money(d.amount, d.currency) .. " ", "header" }, deadline,
+    { "⚠ ", "attention" }, { money(d.amount, d.currency) .. " ", "header" }, deadline(d, now),
     { " · " .. (d.reason ~= "" and d.reason or "dispute") .. " · " .. who(d) },
   }
 end
@@ -222,6 +224,39 @@ local function recent_row(c, now)
     { " · " .. (c.type ~= "" and c.type or "?") .. " · " .. who(c) },
     { " · " .. span(math.max(0, now - c.created)) .. " ago", "dim" },
   }
+end
+
+local opener -- "open" on macOS, "xdg-open" elsewhere; set on first use
+
+local function item(id)
+  local it = by_id[id]
+  if not it then error(id .. " is gone; wait for the next refresh") end
+  return it
+end
+
+-- The Stripe dashboard page for a dispute or charge; test-mode objects
+-- live under /test/.
+local function link(it)
+  local base = "https://dashboard.stripe.com/" .. (it.live and "" or "test/")
+  if it.kind == "dispute" then return base .. "disputes/" .. it.id end
+  return base .. "payments/" .. (it.payment_intent ~= "" and it.payment_intent or it.id)
+end
+
+local function prompt(it)
+  local now = os.time()
+  local text
+  if it.kind == "dispute" then
+    local when = deadline(it, now)[1]
+    if it.due then when = when .. " (" .. os.date("%Y-%m-%d %H:%M", it.due) .. ")" end
+    text = ("Investigate Stripe dispute %s: %s, reason %s, customer %s, %s."):format(
+      it.id, money(it.amount, it.currency), it.reason ~= "" and it.reason or "unknown", who(it), when)
+  else
+    text = ("Investigate Stripe charge %s: %s %s, %s, customer %s, %s ago."):format(
+      it.id, money(it.amount, it.currency), it.status, it.type ~= "" and it.type or "unknown type",
+      who(it), span(math.max(0, now - it.created)))
+    if it.reason ~= "" then text = text .. " Decline reason: " .. it.reason .. "." end
+  end
+  return text .. "\n\nDashboard: " .. link(it)
 end
 
 return {
@@ -278,4 +313,28 @@ return {
     for _, c in ipairs(recent) do add(recent_row(c, now), c.id) end
     return lines
   end,
+
+  actions = {
+    enter = {
+      label = "start workspace",
+      run = function(ctx, id)
+        local it = item(id)
+        wsx.create_workspace({
+          name = it.id:lower():gsub("[^%w%-]", "-"), tags = { "stripe" }, prompt = prompt(it),
+        })
+      end,
+    },
+    o = {
+      label = "open",
+      run = function(ctx, id)
+        local url = link(item(id))
+        if opener == nil then
+          local r = wsx.exec({ "uname", "-s" })
+          opener = r.stdout:match("^Darwin") and "open" or "xdg-open"
+        end
+        local r = wsx.exec({ opener, url })
+        if r.code and r.code ~= 0 then error(opener .. " couldn't open " .. url) end
+      end,
+    },
+  },
 }

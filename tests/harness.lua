@@ -27,6 +27,16 @@ function H.reset(fixtures)
   H.now = 1800000000
   H.env = { HOME = "tests/fixtures/home", STRIPE_FIXTURES = "tests/fixtures/" .. (fixtures or "busy") }
   H.created = {}
+  H.env.STRIPE_OPENED = os.tmpname()
+end
+
+-- URLs the fake `open`/`xdg-open` were called with.
+function H.opened()
+  local f = io.open(H.env.STRIPE_OPENED, "r")
+  local out = {}
+  for l in f:lines() do out[#out + 1] = l end
+  f:close()
+  return out
 end
 
 function H.load(path) return assert(loadfile(path))() end
