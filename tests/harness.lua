@@ -21,6 +21,7 @@ wsx = {
     return { code = code, stdout = slurp(out), stderr = slurp(err), timed_out = false }
   end,
   create_workspace = function(opts) H.created[#H.created + 1] = opts end,
+  log = function() end,
   open_workspace = function(opts) H.opened_ws[#H.opened_ws + 1] = opts end,
   read_file = function(path)
     local f, e = io.open(path, "rb")

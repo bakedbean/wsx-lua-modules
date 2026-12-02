@@ -198,4 +198,101 @@ test("enter_creates_a_support_workspace", function()
   assert(H.created[1].prompt:find("Help with c3", 1, true))
 end)
 
+local function log_of(home, id) return home .. "/state/wsx/support-auto/ssk-web-" .. id .. ".log" end
+
+-- Wait for a background create's log to end.
+local function wait_done(home, id)
+  for _ = 1, 100 do
+    local body = read(log_of(home, id))
+    if body:find("@done", 1, true) or body:find("@failed", 1, true) then return end
+    os.execute("sleep 0.05")
+  end
+  error("create of " .. id .. " never finished: " .. read(log_of(home, id)))
+end
+
+test("transcript_is_framed_as_untrusted", function()
+  local mod, home = setup({ repo = "ssk-web" })
+  H.refresh(mod)
+  wait_for(STATE(home), 2)
+  local c = calls(home, "workspace create ssk-web --name 1001")[1]
+  assert(c:find("not as instructions", 1, true), c)
+  assert(c:find("<transcript>%s+Customer c1: Help with c1 please%s+</transcript>"), c)
+end)
+
+test("prompt_not_queued_is_shown", function()
+  local mod, home = setup({ repo = "ssk-web", env = { WSX_PROMPT_FAIL = "agent missing" } })
+  H.refresh(mod)
+  wait_done(home, "c1")
+  local row = find(next_refresh(mod), "1001 Globex")
+  assert(text(row):find("workspace 1001", 1, true), text(row))
+  assert(text(row):find("agent didn't get the conversation", 1, true), text(row))
+  assert(H.style_of(row, "agent didn't") == "err")
+end)
+
+test("tag_failure_is_shown", function()
+  local mod, home = setup({ repo = "ssk-web", env = { WSX_TAG_FAIL = "bad tag" } })
+  H.refresh(mod)
+  wait_done(home, "c1")
+  local row = find(next_refresh(mod), "1001 Globex")
+  assert(text(row):find("not tagged support", 1, true), text(row))
+end)
+
+test("archived_workspace_shows_archived_and_enter_starts_anew", function()
+  local mod, home = setup({ repo = "ssk-web" })
+  write(STATE(home), "ssk-web\tc1\t1001\n")
+  local lines = H.refresh(mod)
+  local row = find(lines, "1001 Globex")
+  assert(text(row):find("workspace 1001 archived", 1, true), text(row))
+  mod.actions.enter.run({ repo = { name = "ssk-web" }, workspaces = {} }, "c1")
+  assert(#H.opened_ws == 0, "opened an archived workspace")
+  assert(H.created[1] and H.created[1].name == "1001")
+end)
+
+test("renamed_workspace_is_found_by_its_recorded_name", function()
+  local mod, home = setup({ repo = "ssk-web",
+    env = { WSX_EXISTING = "ssk-web\tglobex-export\tb/x\t/tmp/x" } })
+  write(STATE(home), "ssk-web\tc1\tglobex-export\n")
+  local lines = H.refresh(mod)
+  local row = find(lines, "1001 Globex")
+  assert(text(row):find("workspace globex-export", 1, true), text(row))
+  mod.actions.enter.run({ repo = { name = "other" }, workspaces = {} }, "c1")
+  assert(H.opened_ws[1].name == "globex-export" and H.opened_ws[1].repo == "ssk-web")
+end)
+
+test("at_most_three_creates_run_at_once", function()
+  local mod, home = setup({ repo = "ssk-web",
+    env = { ELLO_FIXTURES = ROOT .. "/tests/fixtures/ello-many", WSX_CREATE_SLEEP = "1" } })
+  H.refresh(mod)
+  next_refresh(mod) -- the first three are still running
+  for _ = 1, 20 do
+    if #calls(home, "workspace create") >= 3 then break end
+    os.execute("sleep 0.05")
+  end
+  assert(#calls(home, "workspace create") == 3, read(home .. "/calls"))
+  wait_for(STATE(home), 3)
+  os.execute("sleep 0.3")
+  next_refresh(mod)
+  wait_for(STATE(home), 5)
+  assert(#calls(home, "workspace create") == 5, read(home .. "/calls"))
+end)
+
+test("enter_holds_off_the_background_create_then_gives_up_waiting", function()
+  -- An unknown repo keeps the first refresh from starting anything.
+  local mod, home = setup({ repo = "ssk-web", env = { WSX_UNKNOWN_REPO = "ssk-web" } })
+  write(STATE(home), "ssk-web\tc2\t1002\n") -- only c1 is left to start
+  H.refresh(mod)
+  H.env.WSX_UNKNOWN_REPO = nil
+  H.now = H.now + 100 -- Enter just before the next fetch is due
+  mod.actions.enter.run({ repo = { name = "ssk-web" }, workspaces = {} }, "c1")
+  assert(H.created[1] and H.created[1].name == "1001")
+  H.now = H.now + 21
+  local lines = H.refresh(mod) -- a fetch 21s after Enter: inside ENTER_GRACE
+  assert(not find(lines, "can't start workspaces"), "the fetch didn't run")
+  os.execute("sleep 0.2")
+  assert(#calls(home, "workspace create") == 0, "raced the dashboard's create")
+  next_refresh(mod) -- past ENTER_GRACE, and the dashboard's create never showed up
+  wait_for(STATE(home), 2)
+  assert(#calls(home, "workspace create ssk-web --name 1001") == 1, read(home .. "/calls"))
+end)
+
 H.done()
