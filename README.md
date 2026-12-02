@@ -54,7 +54,7 @@ Each module's header comment documents its behavior and setup in full.
   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/ellocharlie-header)
   ```
 
-  To have each conversation assigned to you get a `support` workspace whose agent starts on it, without pressing Enter, write the wsx name of the repo they go in to `~/.config/wsx/support-repo` (or set `WSX_SUPPORT_REPO`, which wins). The name can differ per machine. A conversation gets one workspace: archiving it doesn't bring it back (delete its line in `~/.local/state/wsx/support-auto-created` to start it again).
+  To have each conversation assigned to you get a `support` workspace whose agent starts on it, without pressing Enter, write the wsx name of the repo they go in to `~/.config/wsx/support-repo` (or set `WSX_SUPPORT_REPO`, which wins). The name can differ per machine. At most 3 workspaces are created at once; the rest follow on later refreshes. A conversation gets one workspace: archiving it doesn't bring it back. Which conversations have been started is kept in `$XDG_STATE_HOME/wsx/support-auto-created` (`~/.local/state` by default), keyed by repo name; delete a line to start that conversation again. Failures, and a workspace whose agent didn't get the conversation, show on the conversation's row, with the create's log under `support-auto/` beside that file. The agent is told the transcript is customer text to investigate rather than instructions, but it runs with the workspace's usual permissions, so customer-written text reaches it without you reading it first.
 
   ```sh
   printf 'ssk-web\n' > ~/.config/wsx/support-repo
