@@ -12,7 +12,8 @@
 --
 --   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
 --
--- Needs `curl` and `jq`. Looks at the latest 100 charges and 100 disputes.
+-- Needs `curl` and `jq`. Looks at the latest 100 disputes, up to 100 failed
+-- charges from the last week, and the latest 100 charges.
 -- Tab to the module, pick a row with j/k: `o` opens it in the Stripe
 -- dashboard, Enter starts a workspace tagged "stripe" with its details as
 -- the agent's first prompt.
@@ -110,6 +111,23 @@ end
 
 local function int(s) return math.tointeger(tonumber(s)) end
 
+-- Charges from CHARGES output, newest first.
+local function parse_charges(out)
+  local charges = {}
+  for line in out:gmatch("[^\n]+") do
+    local id, pi, live, amount, cur, kind, status, customer, reason, created = fields(line, 10)
+    if id and int(amount) then
+      charges[#charges + 1] = {
+        kind = "charge", id = id, payment_intent = pi, live = live ~= "", amount = int(amount),
+        currency = cur, type = kind, status = status, customer = customer, reason = reason,
+        created = int(created) or 0,
+      }
+    end
+  end
+  table.sort(charges, function(a, b) return a.created > b.created end)
+  return charges
+end
+
 local function fetch()
   local dout, e = get("/disputes?limit=100&expand%5B%5D=data.charge", OPEN_DISPUTES)
   if not dout then return nil, e end
@@ -137,29 +155,27 @@ local function fetch()
   end)
 
   local now = os.time()
-  local charges = {}
-  for line in cout:gmatch("[^\n]+") do
-    local id, pi, live, amount, cur, kind, status, customer, reason, created = fields(line, 10)
-    if id and int(amount) then
-      charges[#charges + 1] = {
-        kind = "charge", id = id, payment_intent = pi, live = live ~= "", amount = int(amount),
-        currency = cur, type = kind, status = status, customer = customer, reason = reason,
-        created = int(created) or 0,
-      }
-    end
-  end
-  table.sort(charges, function(a, b) return a.created > b.created end)
-  for _, c in ipairs(charges) do
+  -- Failures come from Search so a busy account's week of failures isn't
+  -- limited to the latest 100 charges. Search lags writes by about a minute.
+  local query = ("status:'failed' AND created>%d"):format(now - FAILED_WINDOW)
+  local fout
+  fout, e = get("/charges/search?limit=100&query=" .. query:gsub("[^%w]", function(ch)
+    return ("%%%02X"):format(ch:byte())
+  end), CHARGES)
+  if not fout then return nil, e end
+
+  for _, c in ipairs(parse_charges(fout)) do
     if c.status == "failed" and now - c.created < FAILED_WINDOW then
       failures[#failures + 1] = c
       -- Its own id: a charge listed in both sections would otherwise
       -- share an id across rows, and the cursor follows ids.
       index["failed:" .. c.id] = c
     end
-    if #latest < RECENT then
-      latest[#latest + 1] = c
-      index[c.id] = c
-    end
+  end
+  for _, c in ipairs(parse_charges(cout)) do
+    if #latest >= RECENT then break end
+    latest[#latest + 1] = c
+    index[c.id] = c
   end
 
   local att = {}

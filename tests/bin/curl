@@ -5,5 +5,5 @@ for a in "$@"; do case "$a" in https://*) url=$a ;; esac; done
 if [ -n "$STRIPE_FAIL" ]; then
   echo "curl: (22) The requested URL returned error: 401" >&2; exit 22
 fi
-endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}
+endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}; endpoint=$(printf %s "$endpoint" | tr / _)
 cat "$STRIPE_FIXTURES/$endpoint.json"

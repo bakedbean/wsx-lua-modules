@@ -29,8 +29,9 @@ recent successful payments are context so a failure reads as one-off or pattern.
   - Open disputes from `/v1/disputes` with status `needs_response` or
     `warning_needs_response`, soonest `evidence_details.due_by` first; row shows
     amount, reason, customer, "evidence due in 3d" (highlighted under 72h).
-  - Failed charges from the last 7 days (from `/v1/charges?limit=100`, filtered
-    in jq), newest first; row shows amount, type, customer, decline reason
+  - Failed charges from the last 7 days (from `/v1/charges/search`, so they are
+    not limited to the latest 100 charges; filtered
+    again by date), newest first; row shows amount, type, customer, decline reason
     (`outcome.reason` / `failure_code`), age.
   - Empty section reads "Nothing needs attention" in a calm style.
 - **Recent payments**: latest 15 charges, any status. Status derived as

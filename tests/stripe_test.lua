@@ -40,6 +40,11 @@ test("attention_lists_failures_from_last_7_days", function()
   assert(not find(att, "Old Failure"), "10-day-old failure listed")
 end)
 
+test("failure_beyond_latest_100_charges_is_flagged", function()
+  local _, lines = load()
+  assert(find(section(lines, "Needs attention"), "Deep Failure"), "failure outside the charges page missing")
+end)
+
 test("recent_shows_15_rows_with_status", function()
   local _, lines = load()
   local recent = section(lines, "Recent payments")
