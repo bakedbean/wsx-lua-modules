@@ -32,10 +32,16 @@
       },
       "charge": {
         "billing_details": {
-          "name": "Alan Turing",
+          "name": null,
           "email": null
         },
-        "payment_intent": null
+        "payment_intent": null,
+        "customer": {
+          "id": "cus_at",
+          "object": "customer",
+          "name": "Alan Turing",
+          "email": null
+        }
       }
     },
     {

@@ -7,8 +7,8 @@
 -- Copy to ~/.config/wsx/modules/stripe.lua and add "stripe" to a container
 -- (a workspace's bar or a repo header's bar). Create a restricted key
 -- (Stripe Dashboard > Developers > API keys > Create restricted key) with
--- Charges: Read and Disputes: Read, and put it in a header file only you
--- can read, so it never shows up in `ps`:
+-- Charges: Read, Disputes: Read and Customers: Read, and put it in a header
+-- file only you can read, so it never shows up in `ps`:
 --
 --   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
 --
@@ -30,19 +30,26 @@ local URGENT = 72 * 3600 -- evidence deadlines closer than this are highlighted
 local DISPUTE_PAGES = 5 -- pages of 100 disputes checked for open ones
 local VERSION = "2024-06-20" -- Search needs 2020-08-27 or later; pin it over the account default
 
-local OPEN_DISPUTES = [[
+-- The payer: the Customer record's name (expanded by the requests), then
+-- the card's billing details. Many charges have no billing details.
+local PAYER = [[
+  def payer: (if (.customer | type) == "object" then .customer else {} end) as $cu
+    | $cu.name // .billing_details.name // $cu.email // .billing_details.email
+      // .receipt_email // "";
+]]
+local OPEN_DISPUTES = PAYER .. [[
   .data[]
   | select(.status == "needs_response" or .status == "warning_needs_response")
   | (if (.charge | type) == "object" then .charge else {} end) as $c
   | [.id, (if .livemode then "1" else "" end), .amount, .currency, (.reason // ""),
      (.evidence_details.due_by // ""),
-     ($c.billing_details.name // $c.billing_details.email // $c.receipt_email // ""),
+     ($c | payer),
      (.payment_intent // $c.payment_intent // "")]
   | @tsv
 ]]
 -- Status precedence: a dispute or refund matters more than the charge
 -- having once succeeded.
-local CHARGES = [[
+local CHARGES = PAYER .. [[
   def kind: .payment_method_details as $p
     | if $p == null then ""
       elif $p.type == "card" and $p.card then "\($p.card.brand) ••\($p.card.last4)"
@@ -51,7 +58,7 @@ local CHARGES = [[
     elif (.amount_refunded // 0) > 0 then "partially refunded" else .status end;
   .data[]
   | [.id, (.payment_intent // ""), (if .livemode then "1" else "" end), .amount, .currency,
-     kind, state, (.billing_details.name // .billing_details.email // .receipt_email // ""),
+     kind, state, payer,
      (.outcome.reason // .failure_code // ""), .created]
   | @tsv
 ]]
@@ -148,7 +155,7 @@ local function fetch()
   local notes = {}
   local dout, after, pages = "", nil, 0
   repeat
-    local out, e = get("/disputes?limit=100&expand%5B%5D=data.charge"
+    local out, e = get("/disputes?limit=100&expand%5B%5D=data.charge.customer"
       .. (after and "&starting_after=" .. after or ""), OPEN_DISPUTES)
     if not out then return nil, e end
     dout, pages, after = dout .. out, pages + 1, more(out)
@@ -156,7 +163,7 @@ local function fetch()
   if after ~= nil then
     notes[#notes + 1] = "only the latest " .. DISPUTE_PAGES * 100 .. " disputes checked"
   end
-  local cout, e = get("/charges?limit=100", CHARGES)
+  local cout, e = get("/charges?limit=100&expand%5B%5D=data.customer", CHARGES)
   if not cout then return nil, e end
 
   local disputes, failures, latest, index = {}, {}, {}, {}
@@ -184,7 +191,7 @@ local function fetch()
   -- hour in outages) and isn't offered everywhere, so the list's failures
   -- are merged in and a Search error only adds a note.
   local query = ("status:'failed' AND created>%d"):format(now - FAILED_WINDOW)
-  local fout, ferr = get("/charges/search?limit=100&query=" .. query:gsub("[^%w]", function(ch)
+  local fout, ferr = get("/charges/search?limit=100&expand%5B%5D=data.customer&query=" .. query:gsub("[^%w]", function(ch)
     return ("%%%02X"):format(ch:byte())
   end), CHARGES)
   local candidates = {}
