@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "id": "dp_x",
+      "object": "dispute",
+      "amount": 999,
+      "currency": "usd",
+      "reason": "duplicate",
+      "status": "won",
+      "livemode": true,
+      "evidence_details": {
+        "due_by": 1800086400
+      },
+      "charge": {
+        "billing_details": {
+          "name": "Won Case",
+          "email": null
+        },
+        "payment_intent": null
+      }
+    }
+  ],
+  "has_more": true
+}

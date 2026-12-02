@@ -45,6 +45,46 @@ test("failure_beyond_latest_100_charges_is_flagged", function()
   assert(find(section(lines, "Needs attention"), "Deep Failure"), "failure outside the charges page missing")
 end)
 
+test("failure_missing_from_search_is_still_flagged", function()
+  local _, lines = load("lagged")
+  local att = section(lines, "Needs attention")
+  assert(find(att, "Grace Hopper"), "list-API failure not merged while Search lags")
+  assert(not find(att, "Nothing needs attention"), "calm message beside a known failure")
+end)
+
+test("search_failure_keeps_other_sections", function()
+  H.reset()
+  H.env.STRIPE_FAIL_ENDPOINT = "charges_search"
+  local lines = H.refresh(H.load("stripe.lua"))
+  local att = section(lines, "Needs attention")
+  assert(find(att, "Ada Lovelace"), "disputes dropped")
+  assert(find(att, "Grace Hopper"), "list failures not used as fallback")
+  assert(#section(lines, "Recent payments") == 15, "recent dropped")
+  local note = find(lines, "search")
+  assert(note and H.style_of(note, "search") == "warn", table.concat(H.texts(lines), "\n"))
+end)
+
+test("open_dispute_on_second_page_is_listed", function()
+  local _, lines = load("paged")
+  assert(find(section(lines, "Needs attention"), "Late Page"), "second page not fetched")
+end)
+
+test("requests_follow_stripe_contract", function()
+  load()
+  local reqs = H.requests()
+  local search, disputes = nil, nil
+  for _, r in ipairs(reqs) do
+    assert(r:find("Stripe-Version: 2024-06-20", 1, true), "no pinned version: " .. r)
+    if r:find("/charges/search", 1, true) then search = r end
+    if r:find("/disputes", 1, true) then disputes = r end
+  end
+  assert(disputes and disputes:find("expand%5B%5D=data.charge", 1, true), "disputes not expanded")
+  local q = search and search:match("[?&]query=([^&%s]+)")
+  q = q and q:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+  local want = "status:'failed' AND created>" .. (H.now - 7 * 86400)
+  assert(q == want, "query: " .. tostring(q))
+end)
+
 test("recent_shows_15_rows_with_status", function()
   local _, lines = load()
   local recent = section(lines, "Recent payments")

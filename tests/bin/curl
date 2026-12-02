@@ -1,9 +1,12 @@
 #!/bin/sh
-# Fake curl for tests: serves $STRIPE_FIXTURES/<endpoint>.json for the
-# Stripe URL in its args; fails like `curl -f` on a 401 when $STRIPE_FAIL is set.
+# Fake curl for tests: logs each call to $STRIPE_REQUESTS and serves
+# $STRIPE_FIXTURES/<endpoint>[@<starting_after>].json. $STRIPE_FAIL fails
+# every call like `curl -f` on a 401; $STRIPE_FAIL_ENDPOINT fails only that one.
 for a in "$@"; do case "$a" in https://*) url=$a ;; esac; done
-if [ -n "$STRIPE_FAIL" ]; then
+[ -n "$STRIPE_REQUESTS" ] && printf '%s\n' "$*" >> "$STRIPE_REQUESTS"
+endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}; endpoint=$(printf %s "$endpoint" | tr / _)
+if [ -n "$STRIPE_FAIL" ] || [ "$STRIPE_FAIL_ENDPOINT" = "$endpoint" ]; then
   echo "curl: (22) The requested URL returned error: 401" >&2; exit 22
 fi
-endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}; endpoint=$(printf %s "$endpoint" | tr / _)
-cat "$STRIPE_FIXTURES/$endpoint.json"
+after=$(printf %s "$url" | sed -n 's/.*[?&]starting_after=\([^&]*\).*/\1/p')
+cat "$STRIPE_FIXTURES/$endpoint${after:+@$after}.json"

@@ -28,6 +28,16 @@ function H.reset(fixtures)
   H.env = { HOME = "tests/fixtures/home", STRIPE_FIXTURES = "tests/fixtures/" .. (fixtures or "busy") }
   H.created = {}
   H.env.STRIPE_OPENED = os.tmpname()
+  H.env.STRIPE_REQUESTS = os.tmpname()
+end
+
+-- Argument lists the fake curl was called with, one string per call.
+function H.requests()
+  local f = io.open(H.env.STRIPE_REQUESTS, "r")
+  local out = {}
+  for l in f:lines() do out[#out + 1] = l end
+  f:close()
+  return out
 end
 
 -- URLs the fake `open`/`xdg-open` were called with.

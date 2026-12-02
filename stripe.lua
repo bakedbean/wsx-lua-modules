@@ -12,8 +12,11 @@
 --
 --   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
 --
--- Needs `curl` and `jq`. Looks at the latest 100 disputes, up to 100 failed
--- charges from the last week, and the latest 100 charges.
+-- Needs `curl` and `jq`. Checks up to 500 recent disputes and up to 100
+-- failed charges from the last week (Charges Search, merged with the latest
+-- 100 charges since Search trails new charges). Where Search isn't offered
+-- (e.g. India), a note says failures come from the latest 100 charges only.
+-- A note also says when either limit was hit.
 -- Tab to the module, pick a row with j/k: `o` opens it in the Stripe
 -- dashboard, Enter starts a workspace tagged "stripe" with its details as
 -- the agent's first prompt.
@@ -24,6 +27,8 @@ local EVERY = 120 -- seconds between fetches
 local FAILED_WINDOW = 7 * 86400 -- failures younger than this need attention
 local RECENT = 15 -- rows under "Recent payments"
 local URGENT = 72 * 3600 -- evidence deadlines closer than this are highlighted
+local DISPUTE_PAGES = 5 -- pages of 100 disputes checked for open ones
+local VERSION = "2024-06-20" -- Search needs 2020-08-27 or later; pin it over the account default
 
 local OPEN_DISPUTES = [[
   .data[]
@@ -61,16 +66,18 @@ local STATUS_STYLE = {
   refunded = "warn", ["partially refunded"] = "warn",
 }
 
-local attention, recent, by_id, fetched_at, err = {}, {}, {}, 0, nil
+local attention, recent, by_id, notes, fetched_at, err = {}, {}, {}, {}, 0, nil
 local pending, loaded = false, false
 
 -- GET `path` and run `filter` over it; returns jq's output or nil and an
 -- error. Not `curl | jq`: without pipefail a failed curl would look like
 -- an empty result.
+-- Output ends with a "#more\t<last id>" line when Stripe has more pages.
 local function get(path, filter)
   local script = '[ -r "$1" ] || { echo "no Stripe key at $1 (see stripe.lua)" >&2; exit 1; }; '
-    .. 'out=$(curl -sSf -H @"$1" "$2") || exit $?; printf "%s" "$out" | jq -r "$3"'
-  local r = wsx.exec({ "sh", "-c", script, "sh", HEADER, API .. path, filter }, { timeout = 15 })
+    .. 'out=$(curl -sSf -H @"$1" -H "Stripe-Version: $4" "$2") || exit $?; printf "%s" "$out" | jq -r "$3"'
+  filter = "(" .. filter .. [[), (if .has_more then "#more\t\(.data[-1].id // "")" else empty end)]]
+  local r = wsx.exec({ "sh", "-c", script, "sh", HEADER, API .. path, filter, VERSION }, { timeout = 15 })
   if r.timed_out then return nil, "Stripe didn't answer in time" end
   if r.code ~= 0 then return nil, (r.stderr:match("[^\n]+") or "Stripe fetch failed") end
   return r.stdout
@@ -111,6 +118,13 @@ end
 
 local function int(s) return math.tointeger(tonumber(s)) end
 
+-- The id to page after, if `out` (from get) says more pages exist.
+local function more(out)
+  local after = out:match("#more\t([^\n]*)")
+  if after == nil then return nil end
+  return after ~= "" and after or false
+end
+
 -- Charges from CHARGES output, newest first.
 local function parse_charges(out)
   local charges = {}
@@ -128,11 +142,21 @@ local function parse_charges(out)
   return charges
 end
 
+-- Returns the attention list, recent list, id index and notes (warnings
+-- that the attention list may be incomplete), or nil and an error.
 local function fetch()
-  local dout, e = get("/disputes?limit=100&expand%5B%5D=data.charge", OPEN_DISPUTES)
-  if not dout then return nil, e end
-  local cout
-  cout, e = get("/charges?limit=100", CHARGES)
+  local notes = {}
+  local dout, after, pages = "", nil, 0
+  repeat
+    local out, e = get("/disputes?limit=100&expand%5B%5D=data.charge"
+      .. (after and "&starting_after=" .. after or ""), OPEN_DISPUTES)
+    if not out then return nil, e end
+    dout, pages, after = dout .. out, pages + 1, more(out)
+  until not after or pages >= DISPUTE_PAGES
+  if after ~= nil then
+    notes[#notes + 1] = "only the latest " .. DISPUTE_PAGES * 100 .. " disputes checked"
+  end
+  local cout, e = get("/charges?limit=100", CHARGES)
   if not cout then return nil, e end
 
   local disputes, failures, latest, index = {}, {}, {}, {}
@@ -155,24 +179,33 @@ local function fetch()
   end)
 
   local now = os.time()
-  -- Failures come from Search so a busy account's week of failures isn't
-  -- limited to the latest 100 charges. Search lags writes by about a minute.
+  local recent_charges = parse_charges(cout)
+  -- Search reaches past the latest 100 charges but trails writes (up to an
+  -- hour in outages) and isn't offered everywhere, so the list's failures
+  -- are merged in and a Search error only adds a note.
   local query = ("status:'failed' AND created>%d"):format(now - FAILED_WINDOW)
-  local fout
-  fout, e = get("/charges/search?limit=100&query=" .. query:gsub("[^%w]", function(ch)
+  local fout, ferr = get("/charges/search?limit=100&query=" .. query:gsub("[^%w]", function(ch)
     return ("%%%02X"):format(ch:byte())
   end), CHARGES)
-  if not fout then return nil, e end
-
-  for _, c in ipairs(parse_charges(fout)) do
-    if c.status == "failed" and now - c.created < FAILED_WINDOW then
+  local candidates = {}
+  if fout then
+    candidates = parse_charges(fout)
+    if more(fout) ~= nil then notes[#notes + 1] = "over 100 failures this week; newest 100 shown" end
+  else
+    notes[#notes + 1] = "failures from the latest 100 charges only; search failed: " .. ferr
+  end
+  for _, c in ipairs(recent_charges) do candidates[#candidates + 1] = c end
+  table.sort(candidates, function(a, b) return a.created > b.created end)
+  for _, c in ipairs(candidates) do
+    local key = "failed:" .. c.id
+    if c.status == "failed" and now - c.created < FAILED_WINDOW and not index[key] then
       failures[#failures + 1] = c
       -- Its own id: a charge listed in both sections would otherwise
       -- share an id across rows, and the cursor follows ids.
-      index["failed:" .. c.id] = c
+      index[key] = c
     end
   end
-  for _, c in ipairs(parse_charges(cout)) do
+  for _, c in ipairs(recent_charges) do
     if #latest >= RECENT then break end
     latest[#latest + 1] = c
     index[c.id] = c
@@ -181,7 +214,7 @@ local function fetch()
   local att = {}
   for _, d in ipairs(disputes) do att[#att + 1] = d end
   for _, c in ipairs(failures) do att[#att + 1] = c end
-  return att, latest, index
+  return att, latest, index, notes
 end
 
 local function len(text) return utf8.len(text) or #text end
@@ -287,10 +320,10 @@ return {
     if pending then
       pending = false
       fetched_at = os.time()
-      local att, latest, index = fetch()
+      local att, latest, index, warnings = fetch()
       loaded = true
       if att then
-        attention, recent, by_id, err = att, latest, index, nil
+        attention, recent, by_id, notes, err = att, latest, index, warnings, nil
       else
         err = latest
       end
@@ -313,7 +346,8 @@ return {
     end
 
     lines[#lines + 1] = clip({ { "Needs attention (" .. #attention .. ")", "header" } }, width)
-    if #attention == 0 and loaded and not err then
+    for _, n in ipairs(notes) do add({ { n, "warn" } }) end
+    if #attention == 0 and #notes == 0 and loaded and not err then
       add({ { "Nothing needs attention", "ok" } })
     end
     for _, item in ipairs(attention) do

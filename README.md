@@ -54,7 +54,7 @@ Each module's header comment documents its behavior and setup in full.
   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/ellocharlie-header)
   ```
 
-- **`stripe`**: create a restricted key (Stripe Dashboard > Developers > API keys > Create restricted key) with only **Charges: Read** and **Disputes: Read**, and write it to a header file only you can read:
+- **`stripe`**: create a restricted key (Stripe Dashboard > Developers > API keys > Create restricted key) with only **Charges: Read** and **Disputes: Read**, and write it to a header file only you can read. Failures come from Stripe's Charges Search (not available to India-based accounts); when Search fails, the panel says so and falls back to the latest 100 charges:
 
   ```sh
   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
