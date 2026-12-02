@@ -78,7 +78,12 @@ test("requests_follow_stripe_contract", function()
     if r:find("/charges/search", 1, true) then search = r end
     if r:find("/disputes", 1, true) then disputes = r end
   end
-  assert(disputes and disputes:find("expand%5B%5D=data.charge", 1, true), "disputes not expanded")
+  assert(disputes and disputes:find("expand%5B%5D=data.charge.customer", 1, true), "disputes not expanded")
+  for _, r in ipairs(reqs) do
+    if r:find("/charges", 1, true) then
+      assert(r:find("expand%5B%5D=data.customer", 1, true), "charges without customer: " .. r)
+    end
+  end
   local q = search and search:match("[?&]query=([^&%s]+)")
   q = q and q:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
   local want = "status:'failed' AND created>" .. (H.now - 7 * 86400)
@@ -100,6 +105,12 @@ test("zero_decimal_currency", function()
   local _, lines = load()
   assert(find(lines, "¥1,500"), "JPY amount")
   assert(find(lines, "$1,234.56"), "USD thousands")
+end)
+
+test("payer_from_customer_record", function()
+  local _, lines = load()
+  assert(find(section(lines, "Recent payments"), "Acme Corp"), "charge payer not taken from customer")
+  assert(find(section(lines, "Needs attention"), "Alan Turing"), "dispute payer not taken from customer")
 end)
 
 test("missing_customer_shows_dash", function()

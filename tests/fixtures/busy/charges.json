@@ -153,7 +153,7 @@
         "type": "us_bank_account"
       },
       "billing_details": {
-        "name": "Acme Corp",
+        "name": null,
         "email": null
       },
       "refunded": false,
@@ -162,6 +162,12 @@
       "failure_code": null,
       "outcome": {
         "reason": null
+      },
+      "customer": {
+        "id": "cus_acme",
+        "object": "customer",
+        "name": "Acme Corp",
+        "email": "ap@acme.test"
       }
     },
     {
