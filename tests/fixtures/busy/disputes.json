@@ -1,0 +1,80 @@
+{
+  "data": [
+    {
+      "id": "dp_a",
+      "object": "dispute",
+      "amount": 5000,
+      "currency": "usd",
+      "reason": "fraudulent",
+      "status": "needs_response",
+      "livemode": true,
+      "evidence_details": {
+        "due_by": 1800172800
+      },
+      "charge": {
+        "billing_details": {
+          "name": "Ada Lovelace",
+          "email": null
+        },
+        "payment_intent": "pi_a"
+      }
+    },
+    {
+      "id": "dp_b",
+      "object": "dispute",
+      "amount": 12000,
+      "currency": "usd",
+      "reason": "product_not_received",
+      "status": "warning_needs_response",
+      "livemode": false,
+      "evidence_details": {
+        "due_by": 1800777600
+      },
+      "charge": {
+        "billing_details": {
+          "name": "Alan Turing",
+          "email": null
+        },
+        "payment_intent": null
+      }
+    },
+    {
+      "id": "dp_c",
+      "object": "dispute",
+      "amount": 999,
+      "currency": "usd",
+      "reason": "duplicate",
+      "status": "won",
+      "livemode": true,
+      "evidence_details": {
+        "due_by": 1800086400
+      },
+      "charge": {
+        "billing_details": {
+          "name": "Won Case",
+          "email": null
+        },
+        "payment_intent": null
+      }
+    },
+    {
+      "id": "dp_d",
+      "object": "dispute",
+      "amount": 800,
+      "currency": "eur",
+      "reason": "general",
+      "status": "needs_response",
+      "livemode": true,
+      "evidence_details": {
+        "due_by": null
+      },
+      "charge": {
+        "billing_details": {
+          "name": "No Deadline",
+          "email": null
+        },
+        "payment_intent": null
+      }
+    }
+  ]
+}

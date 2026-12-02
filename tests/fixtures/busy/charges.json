@@ -1,0 +1,560 @@
+{
+  "data": [
+    {
+      "id": "ch_jpy",
+      "object": "charge",
+      "amount": 1500,
+      "currency": "jpy",
+      "status": "succeeded",
+      "created": 1799996400,
+      "livemode": true,
+      "payment_intent": "pi_ch_jpy",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "mastercard",
+          "last4": "5555"
+        }
+      },
+      "billing_details": {
+        "name": "Yuki Tanaka",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_big",
+      "object": "charge",
+      "amount": 123456,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799992800,
+      "livemode": true,
+      "payment_intent": "pi_ch_big",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "amex",
+          "last4": "0005"
+        }
+      },
+      "billing_details": {
+        "name": "Big Spender",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_ref",
+      "object": "charge",
+      "amount": 4000,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799989200,
+      "livemode": true,
+      "payment_intent": "pi_ch_ref",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "1111"
+        }
+      },
+      "billing_details": {
+        "name": "Refund Me",
+        "email": null
+      },
+      "refunded": true,
+      "amount_refunded": 4000,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_pref",
+      "object": "charge",
+      "amount": 10000,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799985600,
+      "livemode": true,
+      "payment_intent": "pi_ch_pref",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "2222"
+        }
+      },
+      "billing_details": {
+        "name": "Part Refund",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 2500,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_disp",
+      "object": "charge",
+      "amount": 5000,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799982000,
+      "livemode": true,
+      "payment_intent": "pi_ch_disp",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "3333"
+        }
+      },
+      "billing_details": {
+        "name": "Ada Lovelace",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": true,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_ach",
+      "object": "charge",
+      "amount": 75000,
+      "currency": "usd",
+      "status": "pending",
+      "created": 1799978400,
+      "livemode": true,
+      "payment_intent": "pi_ch_ach",
+      "payment_method_details": {
+        "type": "us_bank_account"
+      },
+      "billing_details": {
+        "name": "Acme Corp",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_anon",
+      "object": "charge",
+      "amount": 300,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799974800,
+      "livemode": true,
+      "payment_intent": "pi_ch_anon",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "4444"
+        }
+      },
+      "billing_details": {
+        "name": null,
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fail1",
+      "object": "charge",
+      "amount": 2500,
+      "currency": "usd",
+      "status": "failed",
+      "created": 1799913600,
+      "livemode": true,
+      "payment_intent": "pi_ch_fail1",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "4242"
+        }
+      },
+      "billing_details": {
+        "name": "Grace Hopper",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": "card_declined",
+      "outcome": {
+        "reason": "insufficient_funds"
+      }
+    },
+    {
+      "id": "ch_fill0",
+      "object": "charge",
+      "amount": 1000,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799827200,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill0",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 0",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill1",
+      "object": "charge",
+      "amount": 1001,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799823600,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill1",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 1",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill2",
+      "object": "charge",
+      "amount": 1002,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799820000,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill2",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 2",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill3",
+      "object": "charge",
+      "amount": 1003,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799816400,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill3",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 3",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill4",
+      "object": "charge",
+      "amount": 1004,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799812800,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill4",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 4",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill5",
+      "object": "charge",
+      "amount": 1005,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799809200,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill5",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 5",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill6",
+      "object": "charge",
+      "amount": 1006,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799805600,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill6",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 6",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill7",
+      "object": "charge",
+      "amount": 1007,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799802000,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill7",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 7",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill8",
+      "object": "charge",
+      "amount": 1008,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799798400,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill8",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 8",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill9",
+      "object": "charge",
+      "amount": 1009,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799794800,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill9",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 9",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fill10",
+      "object": "charge",
+      "amount": 1010,
+      "currency": "usd",
+      "status": "succeeded",
+      "created": 1799791200,
+      "livemode": true,
+      "payment_intent": "pi_ch_fill10",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "9999"
+        }
+      },
+      "billing_details": {
+        "name": "Filler 10",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": null,
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fail_old",
+      "object": "charge",
+      "amount": 1800,
+      "currency": "usd",
+      "status": "failed",
+      "created": 1799136000,
+      "livemode": true,
+      "payment_intent": "pi_ch_fail_old",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "0002"
+        }
+      },
+      "billing_details": {
+        "name": "Old Failure",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": "expired_card",
+      "outcome": {
+        "reason": null
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ Open source Lua modules for the wsx dashboard detail bar. Each file is a self-co
 | [`ccusage`](ccusage.lua) | Coding-agent spend from [ccusage](https://github.com/ryoppippi/ccusage): today's cost by model, the active 5-hour billing block, and the month so far. Refreshes once a minute, shared across workspaces. | `ccusage`, or `bunx`/`npx` to run it |
 | [`unreviewed_prs`](unreviewed_prs.lua) | The repo's open, non-draft PRs with no review yet, longest-waiting first, each with its changed-file count, lines added and removed (`8f +120 −34`) and how long since it was marked ready for review (or opened, if never a draft). `j`/`k` to pick, Enter opens the PR's workspace (or creates a `pr-<number>` workspace tagged `review` whose agent gets the PR as context and waits for your direction), `o` opens it in the browser. | `gh`, signed in (`gh auth login`) |
 | [`support_tickets`](support_tickets.lua) | Open ElloCharlie support conversations, split into "My Conversations" and "Open Conversations". Enter starts a workspace tagged `support` with the conversation as the agent's first prompt; `o` opens it in the browser. | `curl`, `jq`, an ElloCharlie API key (see below) |
+| [`stripe`](stripe.lua) | Stripe payments, failures first. "Needs attention" lists open disputes (soonest evidence deadline first, highlighted under 72 hours) and charges that failed in the last 7 days with the decline reason; "Recent payments" lists the latest 15 charges with amount, payment type (`visa ••4242`, `us_bank_account`…) and status. `o` opens the payment or dispute in the Stripe dashboard; Enter starts a workspace tagged `stripe` with its details as the agent's prompt. | `curl`, `jq`, a restricted Stripe key (see below) |
 | [`live_status`](live_status.lua) | Test module: workspace status, diff and git counts, PR, HEAD commit and a render counter. Useful for checking that data-triggered re-renders work. | — |
 
 Each module's header comment documents its behavior and setup in full.
@@ -39,7 +40,7 @@ Each module's header comment documents its behavior and setup in full.
    }
    ```
 
-   Modules with `scope = "both"` (`ccusage`, `unreviewed_prs`, `support_tickets`) also work in a repo header's bar. In a repo header, Enter actions create workspaces in that repo.
+   Modules with `scope = "both"` (`ccusage`, `unreviewed_prs`, `support_tickets`, `stripe`) also work in a repo header's bar. In a repo header, Enter actions create workspaces in that repo.
 
 3. Do any module-specific setup (below), then open the wsx dashboard. Tab to a module to use its keys.
 
@@ -51,6 +52,12 @@ Each module's header comment documents its behavior and setup in full.
 
   ```sh
   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/ellocharlie-header)
+  ```
+
+- **`stripe`**: create a restricted key (Stripe Dashboard > Developers > API keys > Create restricted key) with only **Charges: Read** and **Disputes: Read**, and write it to a header file only you can read. Failures come from Stripe's Charges Search (not available to India-based accounts); when Search fails, the panel says so and falls back to the latest 100 charges:
+
+  ```sh
+  (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/stripe-header)
   ```
 
 ## Install with an AI agent
@@ -90,6 +97,14 @@ return {
 ```
 
 `ctx` carries the workspace's state (`status`, `diff`, `git`, `pr`, `repo`, `workspaces`), and the `wsx` global provides `wsx.exec`, `wsx.open_workspace` and `wsx.create_workspace`. The modules here are working examples of each.
+
+## Tests
+
+`stripe` has tests that run its real `jq` filters against saved Stripe responses, with a fake `curl` on `PATH`. They need Lua 5.4 (what wsx embeds; `brew install lua@5.4`) and `jq`:
+
+```sh
+sh tests/run.sh
+```
 
 ## License
 

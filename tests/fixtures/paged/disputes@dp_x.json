@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "id": "dp_late",
+      "object": "dispute",
+      "amount": 5000,
+      "currency": "usd",
+      "reason": "fraudulent",
+      "status": "needs_response",
+      "livemode": true,
+      "evidence_details": {
+        "due_by": 1800172800
+      },
+      "charge": {
+        "billing_details": {
+          "name": "Late Page",
+          "email": null
+        },
+        "payment_intent": "pi_a"
+      }
+    }
+  ],
+  "has_more": false
+}

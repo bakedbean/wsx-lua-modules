@@ -1,0 +1,88 @@
+{
+  "data": [
+    {
+      "id": "ch_fail1",
+      "object": "charge",
+      "amount": 2500,
+      "currency": "usd",
+      "status": "failed",
+      "created": 1799913600,
+      "livemode": true,
+      "payment_intent": "pi_ch_fail1",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "4242"
+        }
+      },
+      "billing_details": {
+        "name": "Grace Hopper",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": "card_declined",
+      "outcome": {
+        "reason": "insufficient_funds"
+      }
+    },
+    {
+      "id": "ch_fail_old",
+      "object": "charge",
+      "amount": 1800,
+      "currency": "usd",
+      "status": "failed",
+      "created": 1799136000,
+      "livemode": true,
+      "payment_intent": "pi_ch_fail_old",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "0002"
+        }
+      },
+      "billing_details": {
+        "name": "Old Failure",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": "expired_card",
+      "outcome": {
+        "reason": null
+      }
+    },
+    {
+      "id": "ch_fail_deep",
+      "object": "charge",
+      "amount": 2500,
+      "currency": "usd",
+      "status": "failed",
+      "created": 1799827200,
+      "livemode": true,
+      "payment_intent": "pi_ch_fail_deep",
+      "payment_method_details": {
+        "type": "card",
+        "card": {
+          "brand": "visa",
+          "last4": "4242"
+        }
+      },
+      "billing_details": {
+        "name": "Deep Failure",
+        "email": null
+      },
+      "refunded": false,
+      "amount_refunded": 0,
+      "disputed": false,
+      "failure_code": "card_declined",
+      "outcome": {
+        "reason": "insufficient_funds"
+      }
+    }
+  ]
+}
