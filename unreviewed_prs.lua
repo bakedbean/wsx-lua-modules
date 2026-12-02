@@ -1,6 +1,7 @@
 -- The repo's open pull requests that nobody has reviewed yet, via `gh`:
 -- number, title, author, changed-file count, lines added and removed and
--- how long ago each was opened, oldest first.
+-- how long each has waited since it was marked ready for review (or opened,
+-- if it never was a draft), longest first.
 -- Drafts are left out. Tab to the module, pick one with j/k, and press
 -- Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
@@ -21,10 +22,34 @@ local AUTHOR = 16 -- widest the author column gets
 -- `review:none` matches PRs without any submitted review; requested
 -- reviewers who haven't responded yet don't count as a review.
 local SEARCH = "review:none draft:false sort:created-asc"
+
+-- `gh pr list` can't say when a draft was marked ready, so search through
+-- GraphQL and take the last ReadyForReviewEvent. gh fills in `{owner}` and
+-- `{repo}` from the current directory's repo.
+local QUERY = [[
+query($q: String!, $n: Int!) {
+  search(query: $q, type: ISSUE, first: $n) {
+    nodes {
+      ... on PullRequest {
+        number title createdAt changedFiles additions deletions
+        author { login }
+        timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
+          nodes { ... on ReadyForReviewEvent { createdAt } }
+        }
+      }
+    }
+  }
+}
+]]
+-- The age counts from the last time the PR was marked ready, or from when it
+-- was opened if it was never a draft.
 local ROWS = [[
-  .[]
-  | [.number, (.title | gsub("[\t\n\r]+"; " ")), (.author.login | ltrimstr("app/")),
-     ((now - (.createdAt | fromdateiso8601)) | floor), .changedFiles,
+  .data.search.nodes
+  | map(select(.number) | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
+  | sort_by(.ready)
+  | .[]
+  | [.number, (.title | gsub("[\t\n\r]+"; " ")), ((.author.login // "ghost") | ltrimstr("app/")),
+     ((now - (.ready | fromdateiso8601)) | floor), .changedFiles,
      .additions, .deletions]
   | @tsv
 ]]
@@ -67,11 +92,10 @@ end
 
 local function fetch()
   local ok, r = pcall(wsx.exec, {
-    "gh", "pr", "list",
-    "--state", "open",
-    "--search", SEARCH,
-    "--limit", tostring(SHOWN),
-    "--json", "number,title,author,createdAt,changedFiles,additions,deletions",
+    "gh", "api", "graphql",
+    "-F", "q=repo:{owner}/{repo} is:pr is:open " .. SEARCH,
+    "-F", "n=" .. SHOWN,
+    "-f", "query=" .. QUERY,
     "--jq", ROWS,
   }, { timeout = 20 })
   if not ok then return nil, "couldn't run gh (is it installed?)" end
@@ -116,7 +140,7 @@ local function ago(secs)
   return secs // (86400 * 7) .. "w"
 end
 
--- Opened over a day ago reads as waiting, over a week as overdue.
+-- Ready over a day ago reads as waiting, over a week as overdue.
 local function age_style(secs)
   if secs >= 86400 * 7 then return "err" end
   if secs >= 86400 then return "warn" end
