@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fake curl for tests: serves $STRIPE_FIXTURES/<endpoint>.json for the
+# Stripe URL in its args; fails like `curl -f` on a 401 when $STRIPE_FAIL is set.
+for a in "$@"; do case "$a" in https://*) url=$a ;; esac; done
+if [ -n "$STRIPE_FAIL" ]; then
+  echo "curl: (22) The requested URL returned error: 401" >&2; exit 22
+fi
+endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}
+cat "$STRIPE_FIXTURES/$endpoint.json"
