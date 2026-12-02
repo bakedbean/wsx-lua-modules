@@ -117,6 +117,34 @@ local function link(id)
   return APP .. "/" .. workspace .. "/helpdesk?conversation=" .. id
 end
 
+-- The workspace name for a conversation: its number, made safe for git.
+local function slug_for(c)
+  return (c.num:lower():gsub("[^%w%-]", "-"))
+end
+
+-- A new workspace's first prompt: who the conversation is with, its
+-- transcript (the last TRANSCRIPT_MAX bytes) and its link.
+local function prompt_for(c)
+  local prompt = "Investigate ElloCharlie support conversation " .. c.num
+  local who = c.company ~= "" and c.company or c.visitor
+  if who ~= "" then prompt = prompt .. " with " .. who end
+  local transcript, terr = get("/conversations/" .. c.id .. "/messages", MESSAGES, 20)
+  if transcript and transcript ~= "" then
+    if #transcript > TRANSCRIPT_MAX then
+      -- Cut on a character boundary: drop a split character's tail.
+      transcript = "…" .. transcript:sub(-TRANSCRIPT_MAX):gsub("^[\128-\191]+", "")
+    end
+    prompt = prompt .. ".\n\nTranscript:\n\n" .. transcript
+  else
+    if c.subject ~= "" then prompt = prompt .. ": " .. c.subject end
+    prompt = prompt .. "\n\n(The transcript couldn't be fetched"
+      .. (terr and ": " .. terr or "") .. "; open the conversation in ElloCharlie.)"
+  end
+  local url = link(c.id)
+  if url then prompt = prompt .. "\n\nConversation: " .. url end
+  return prompt
+end
+
 -- Fetch the comment summaries of the conversations in `ids`, PARALLEL at
 -- a time, into `details`. A conversation whose fetch fails is left out
 -- and tried again on the next refresh.
@@ -417,25 +445,7 @@ return {
       run = function(ctx, id)
         local c = by_id[id]
         if not c then error("conversation " .. id .. " is gone; wait for the next refresh") end
-        local slug = c.num:lower():gsub("[^%w%-]", "-")
-        local prompt = "Investigate ElloCharlie support conversation " .. c.num
-        local who = c.company ~= "" and c.company or c.visitor
-        if who ~= "" then prompt = prompt .. " with " .. who end
-        local transcript, terr = get("/conversations/" .. id .. "/messages", MESSAGES, 20)
-        if transcript and transcript ~= "" then
-          if #transcript > TRANSCRIPT_MAX then
-            -- Cut on a character boundary: drop a split character's tail.
-            transcript = "…" .. transcript:sub(-TRANSCRIPT_MAX):gsub("^[\128-\191]+", "")
-          end
-          prompt = prompt .. ".\n\nTranscript:\n\n" .. transcript
-        else
-          if c.subject ~= "" then prompt = prompt .. ": " .. c.subject end
-          prompt = prompt .. "\n\n(The transcript couldn't be fetched"
-            .. (terr and ": " .. terr or "") .. "; open the conversation in ElloCharlie.)"
-        end
-        local url = link(id)
-        if url then prompt = prompt .. "\n\nConversation: " .. url end
-        wsx.create_workspace({ name = slug, tags = { "support" }, prompt = prompt })
+        wsx.create_workspace({ name = slug_for(c), tags = { "support" }, prompt = prompt_for(c) })
       end,
     },
     o = {
