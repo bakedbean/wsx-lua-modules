@@ -1,6 +1,6 @@
 -- Loads a wsx module with a stub `wsx` global whose exec runs real
 -- commands (with tests/bin first on PATH, via run.sh) and a fake clock.
-local H = { now = 1800000000, env = {}, opened = {}, created = {} }
+local H = { now = 1800000000, env = {}, opened = {}, created = {}, opened_ws = {} }
 
 local real_time, real_getenv = os.time, os.getenv
 os.time = function(t) if t then return real_time(t) end return H.now end
@@ -21,12 +21,19 @@ wsx = {
     return { code = code, stdout = slurp(out), stderr = slurp(err), timed_out = false }
   end,
   create_workspace = function(opts) H.created[#H.created + 1] = opts end,
+  open_workspace = function(opts) H.opened_ws[#H.opened_ws + 1] = opts end,
+  read_file = function(path)
+    local f, e = io.open(path, "rb")
+    if not f then return nil, e end
+    local s = f:read("a"); f:close(); return s
+  end,
 }
 
 function H.reset(fixtures)
   H.now = 1800000000
   H.env = { HOME = "tests/fixtures/home", STRIPE_FIXTURES = "tests/fixtures/" .. (fixtures or "busy") }
   H.created = {}
+  H.opened_ws = {}
   H.env.STRIPE_OPENED = os.tmpname()
   H.env.STRIPE_REQUESTS = os.tmpname()
 end

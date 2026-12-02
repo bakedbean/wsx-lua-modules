@@ -19,6 +19,18 @@
 -- who started it, the comment count, when it started and who it's assigned
 -- to; the first comment; and the last comment with who wrote it. A
 -- conversation whose customer spoke last has its number highlighted.
+--
+-- To have your conversations worked on without pressing Enter, name the
+-- repo their workspaces go in, by its wsx name, in ~/.config/wsx/support-repo
+-- (or WSX_SUPPORT_REPO, which wins). Each refresh then starts a "support"
+-- workspace, with its agent working on the conversation, for each of your
+-- conversations that hasn't had one, at most 3 at a time. A conversation
+-- gets one workspace, ever: archiving it doesn't bring it back while the
+-- conversation stays open (the list is in ~/.local/state/wsx/support-auto-created;
+-- delete its line to start it again). Enter on a conversation with a
+-- workspace opens that workspace.
+--
+--   printf 'ssk-web\n' > ~/.config/wsx/support-repo
 
 local API = "https://app.ellocharlie.com/api/v1"
 local APP = "https://app.ellocharlie.com"
@@ -73,6 +85,14 @@ local MESSAGES = [[
   | "\(.senderName // .senderType): \(.message)\n"
 ]]
 local TRANSCRIPT_MAX = 8000 -- bytes kept from the end of a transcript
+-- Starting workspaces for your conversations on their own. The repo they
+-- go in is WSX_SUPPORT_REPO or the first line of REPO_FILE; with neither,
+-- nothing is started. CREATED lists the conversations already started, so
+-- an archived workspace isn't started again.
+local REPO_FILE = (os.getenv("HOME") or "") .. "/.config/wsx/support-repo"
+local STATE_DIR = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/wsx"
+local CREATED = STATE_DIR .. "/support-auto-created"
+local AUTO_MAX = 3 -- workspaces started per refresh
 
 local mine, others, others_total, by_id, fetched_at, err = {}, {}, 0, {}, 0, nil
 local details = {} -- id -> comment summary, kept while lastMessageAt holds
@@ -81,6 +101,9 @@ local opener -- "open" on macOS, "xdg-open" elsewhere; set on first use
 local names = {} -- user id -> name, for assignees
 local workspace -- the ElloCharlie workspace's address, from /me
 local me -- the API key's user id, from /me
+local auto_repo -- where your conversations get workspaces; nil when off
+local auto_err -- why they can't, such as an unknown repo
+local auto = {} -- repo .. "\t" .. id -> { state = "creating"|"started"|"failed", log, error }
 
 -- GET `path` and run `filter` over it; returns jq's output or nil and an
 -- error. Not `curl | jq`: without pipefail a failed curl would look like
@@ -143,6 +166,122 @@ local function prompt_for(c)
   local url = link(c.id)
   if url then prompt = prompt .. "\n\nConversation: " .. url end
   return prompt
+end
+
+-- The repo your conversations get workspaces in, or nil to start none.
+local function target_repo()
+  local name = os.getenv("WSX_SUPPORT_REPO")
+  if not name or not name:match("%S") then
+    local body = wsx.read_file(REPO_FILE)
+    name = body and body:match("[^\n]*")
+  end
+  name = name and name:match("^%s*(.-)%s*$")
+  if name and name ~= "" then return name end
+end
+
+-- Conversation ids CREATED lists for `repo`.
+local function created_in(repo)
+  local ids = {}
+  local body = wsx.read_file(CREATED)
+  for line in (body or ""):gmatch("[^\n]+") do
+    local r, id = line:match("^([^\t]*)\t([^\t]*)")
+    if r == repo then ids[id] = true end
+  end
+  return ids
+end
+
+local RECORD = 'mkdir -p "${1%/*}" && printf "%s\\t%s\\t%s\\n" "$2" "$3" "$4" >> "$1"'
+
+-- Create the workspace in the background: `wsx workspace create` waits for
+-- the repo's setup script, which can outlast wsx.exec's timeout. Its output
+-- goes to a log, so nothing holds wsx.exec's pipes and it isn't killed. It
+-- runs from / without WSX_WORKSPACE_ID, so it doesn't take the yolo mode and
+-- agent of the workspace whose bar rendered this. The dashboard delivers
+-- the prompt, which starts the agent; the conversation goes in CREATED
+-- once the workspace exists, and the log ends in "@failed" if it doesn't.
+local LAUNCH = [[
+state=$1 log=$2 repo=$3 id=$4 slug=$5 prompt=$6
+mkdir -p "${state%/*}" || exit 1
+: > "$log" || exit 1
+cd / || exit 1
+unset WSX_WORKSPACE_ID
+{
+  if wsx workspace create "$repo" --name "$slug" --prompt "$prompt"; then
+    printf '%s\t%s\t%s\n' "$repo" "$id" "$slug" >> "$state"
+    wsx workspace tag add support --workspace "$repo/$slug"
+  else
+    echo "@failed"
+  fi
+} </dev/null >"$log" 2>&1 &
+]]
+
+-- What a background create's log says went wrong, or nil while it runs.
+local function launch_error(log)
+  local body = wsx.read_file(log)
+  if not body or not body:find("@failed", 1, true) then return nil end
+  local msg = body:match("error:%s*([^\n]+)")
+  if not msg then
+    for line in body:gmatch("[^\n]+") do
+      if line ~= "@failed" then msg = line end
+    end
+  end
+  return msg or "wsx workspace create failed"
+end
+
+-- Start a workspace, tagged "support", for each of your conversations that
+-- doesn't have one, AUTO_MAX per refresh. One whose workspace already
+-- exists (say, started with Enter) is recorded and left alone. A create
+-- that fails is reported and not tried again until wsx restarts.
+local function auto_create(list)
+  auto_repo, auto_err = target_repo(), nil
+  local repo = auto_repo
+  if not repo then return end
+  local done = created_in(repo)
+  local todo = {}
+  for _, c in ipairs(list) do
+    local key = repo .. "\t" .. c.id
+    local a = auto[key]
+    if done[c.id] then
+      auto[key] = { state = "started" }
+    elseif a and a.state == "creating" then
+      local e = launch_error(a.log)
+      if e then auto[key] = { state = "failed", error = e } end
+    elseif not a then
+      todo[#todo + 1] = c
+    end
+  end
+  if #todo == 0 then return end
+
+  local ok, r = pcall(wsx.exec, { "wsx", "workspace", "list", repo }, { timeout = 10 })
+  if not ok or r.code ~= 0 then
+    auto_err = ok and (r.stderr:match("[^\n]+") or "wsx workspace list failed") or tostring(r)
+    return
+  end
+  local existing = {}
+  for line in r.stdout:gmatch("[^\n]+") do
+    local name = line:match("^[^\t]*\t([^\t]*)")
+    if name then existing[name] = true end
+  end
+
+  local started = 0
+  for _, c in ipairs(todo) do
+    local key, slug = repo .. "\t" .. c.id, slug_for(c)
+    if existing[slug] then
+      pcall(wsx.exec, { "sh", "-c", RECORD, "sh", CREATED, repo, c.id, slug })
+      auto[key] = { state = "started" }
+    elseif started < AUTO_MAX then
+      started = started + 1
+      local log = STATE_DIR .. "/support-auto-" .. c.id:gsub("[^%w%-]", "-") .. ".log"
+      local okl, lr = pcall(wsx.exec,
+        { "sh", "-c", LAUNCH, "sh", CREATED, log, repo, c.id, slug, prompt_for(c) })
+      if okl and lr.code == 0 then
+        auto[key] = { state = "creating", log = log }
+      else
+        auto[key] = { state = "failed",
+          error = okl and (lr.stderr:match("[^\n]+") or "couldn't start wsx") or tostring(lr) }
+      end
+    end
+  end
 end
 
 -- Fetch the comment summaries of the conversations in `ids`, PARALLEL at
@@ -367,6 +506,7 @@ return {
       loaded = true
       if yours then
         mine, others, others_total, by_id, err = yours, rest, total, index, nil
+        auto_create(mine)
       else
         err = rest
       end
@@ -389,10 +529,12 @@ return {
       end
     end
     -- A count past what's listed reads "20 of 37".
-    local function section(title, shown, total)
+    local function section(title, shown, total, note)
       if #lines > 0 then lines[#lines + 1] = "" end
       local count = total > shown and shown .. " of " .. total or tostring(total)
-      lines[#lines + 1] = { { fit(title .. " (" .. count .. ")", width), "header" } }
+      local head = title .. " (" .. count .. ")"
+      lines[#lines + 1] = { { fit(head, width), "header" },
+        note and { fit(note, width - len(head)), "dim" } or nil }
     end
     local function show(list)
       for i, c in ipairs(list) do
@@ -411,6 +553,14 @@ return {
         if c.age then head[#head + 1] = { " · started " .. ago(c.age), "dim" } end
         if c.mine then
           head[#head + 1] = { " · assigned to you", "path" }
+          local a = auto_repo and auto[auto_repo .. "\t" .. c.id]
+          if a and a.state == "started" then
+            head[#head + 1] = { " · workspace " .. slug_for(c), "ok" }
+          elseif a and a.state == "creating" then
+            head[#head + 1] = { " · starting workspace…", "dim" }
+          elseif a then
+            head[#head + 1] = { " · workspace failed: " .. a.error, "err" }
+          end
         elseif c.assignee ~= "" then
           head[#head + 1] = { " · assigned to " .. (names[c.assignee] or "a former teammate"), "path" }
         elseif c.ai then
@@ -432,7 +582,8 @@ return {
       end
     end
 
-    section("My Conversations", #mine, #mine)
+    section("My Conversations", #mine, #mine, auto_repo and " · auto-starting in " .. auto_repo)
+    if auto_err then lines[#lines + 1] = { { fit("can't start workspaces: " .. auto_err, width), "err" } } end
     show(mine)
     section("Open Conversations", #others, others_total)
     show(others)
@@ -445,7 +596,23 @@ return {
       run = function(ctx, id)
         local c = by_id[id]
         if not c then error("conversation " .. id .. " is gone; wait for the next refresh") end
-        wsx.create_workspace({ name = slug_for(c), tags = { "support" }, prompt = prompt_for(c) })
+        local slug = slug_for(c)
+        -- One started on its own lives in auto_repo, whichever bar this is.
+        local key = auto_repo and auto_repo .. "\t" .. id
+        local a = key and auto[key]
+        if a and a.state ~= "failed" then
+          wsx.open_workspace({ name = slug, repo = auto_repo })
+          return
+        end
+        for _, w in ipairs(ctx.workspaces or {}) do
+          if w.name == slug then
+            wsx.open_workspace({ name = slug })
+            return
+          end
+        end
+        wsx.create_workspace({ name = slug, tags = { "support" }, prompt = prompt_for(c) })
+        -- Keep the next refresh from starting the same one in the background.
+        if key and ctx.repo and ctx.repo.name == auto_repo then auto[key] = { state = "started" } end
       end,
     },
     o = {

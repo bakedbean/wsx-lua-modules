@@ -1,0 +1,5 @@
+{"data":[
+ {"id":"c1","conversationNumber":"1001","companyName":"Globex","visitorName":"Hank","isArchived":false,"isSpam":false,"snoozedUntil":null,"createdAt":"2027-01-15T07:00:00.000Z","lastMessageAt":"2027-01-15T07:30:00.000Z","assignedToUserId":"u-me","emailSubject":"Export broken"},
+ {"id":"c2","conversationNumber":"1002","companyName":"Initech","visitorName":"Bill","isArchived":false,"isSpam":false,"snoozedUntil":null,"createdAt":"2027-01-15T06:00:00.000Z","lastMessageAt":"2027-01-15T06:30:00.000Z","assignedToUserId":"u-me","emailSubject":"Login loop"},
+ {"id":"c3","conversationNumber":"1003","companyName":"Umbrella","visitorName":"Al","isArchived":false,"isSpam":false,"snoozedUntil":null,"createdAt":"2027-01-15T05:00:00.000Z","lastMessageAt":"2027-01-15T05:30:00.000Z","assignedToUserId":"u-pat","emailSubject":"Billing"}
+]}

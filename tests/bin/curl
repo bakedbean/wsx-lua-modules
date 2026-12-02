@@ -2,8 +2,16 @@
 # Fake curl for tests: logs each call to $STRIPE_REQUESTS and serves
 # $STRIPE_FIXTURES/<endpoint>[@<starting_after>].json. $STRIPE_FAIL fails
 # every call like `curl -f` on a 401; $STRIPE_FAIL_ENDPOINT fails only that one.
+# ElloCharlie calls are served from $ELLO_FIXTURES/<path with / as _>.json.
 for a in "$@"; do case "$a" in https://*) url=$a ;; esac; done
 [ -n "$STRIPE_REQUESTS" ] && printf '%s\n' "$*" >> "$STRIPE_REQUESTS"
+case "$url" in
+  https://app.ellocharlie.com/api/v1/*)
+    endpoint=${url#https://app.ellocharlie.com/api/v1/}; endpoint=${endpoint%%\?*}
+    endpoint=$(printf %s "$endpoint" | tr / _)
+    [ -n "$ELLO_FAIL" ] && { echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; }
+    cat "$ELLO_FIXTURES/$endpoint.json"; exit ;;
+esac
 endpoint=${url#https://api.stripe.com/v1/}; endpoint=${endpoint%%\?*}; endpoint=$(printf %s "$endpoint" | tr / _)
 if [ -n "$STRIPE_FAIL" ] || [ "$STRIPE_FAIL_ENDPOINT" = "$endpoint" ]; then
   echo "curl: (22) The requested URL returned error: 401" >&2; exit 22
