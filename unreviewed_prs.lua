@@ -8,7 +8,8 @@
 -- `pr-<number>`, tagged "review", whose agent gets the PR's description and
 -- changed files as context and waits for your direction rather than starting
 -- a review. `o` opens the PR in the browser. `r` fetches the list again now
--- rather than waiting out the minute between fetches.
+-- rather than waiting out the minute between fetches (at most every 10
+-- seconds).
 -- Matching is a heuristic: a workspace counts once wsx has seen its PR, and
 -- any `pr-<number>` workspace counts whatever its branch.
 --
@@ -17,6 +18,7 @@
 -- signed in (`gh auth login`).
 
 local EVERY = 60 -- seconds between fetches
+local SOONEST = 10 -- seconds after a fetch before `r` fetches again
 local SHOWN = 50 -- pull requests listed
 local AUTHOR = 16 -- widest the author column gets
 
@@ -276,13 +278,17 @@ return {
         end
       end,
     },
-    -- Stale now, so the render that follows fetches. The list stays if
-    -- that fails.
+    -- Stale now, so the render that follows fetches; the list stays if
+    -- that fails. Not within SOONEST of the last fetch, so holding `r`
+    -- can't run through gh's rate limit.
     r = {
       label = "refresh",
       run = function(ctx)
         local c = cache[ctx.repo and ctx.repo.path or ""]
-        if c then c.at = 0 end
+        if not c then return end
+        local since = os.time() - c.at
+        if since < SOONEST then error("fetched " .. since .. "s ago; try again in a few seconds") end
+        c.at = 0
       end,
     },
   },

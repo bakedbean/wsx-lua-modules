@@ -191,7 +191,7 @@ end)
 test("r_fetches_before_the_interval", function()
   local mod = load()
   local before = #H.requests()
-  H.now = H.now + 5
+  H.now = H.now + 10
   mod.actions.r.run({}, "ch_jpy")
   local first = mod.render({}, 200)
   assert(find(first, "refreshing"), "no refreshing line")
@@ -210,9 +210,21 @@ test("r_works_with_no_rows_and_open_says_why", function()
   local ok, e = pcall(mod.actions.o.run, {}, ids[1])
   assert(not ok and tostring(e):find("r refreshes", 1, true), tostring(e))
   H.env.STRIPE_FAIL = nil
+  H.now = H.now + 10
   mod.actions.r.run({}, ids[1])
   lines = H.refresh(mod)
   assert(find(lines, "Ada Lovelace"), "didn't recover")
+end)
+
+test("r_too_soon_after_a_fetch_says_so", function()
+  local mod = load()
+  local before = #H.requests()
+  H.now = H.now + 9
+  local ok, e = pcall(mod.actions.r.run, {}, "ch_jpy")
+  assert(not ok and tostring(e):find("9s ago", 1, true), tostring(e))
+  mod.render({}, 200)
+  mod.render({}, 200)
+  assert(#H.requests() == before, "fetched anyway")
 end)
 
 H.done()

@@ -20,11 +20,12 @@
 -- Tab to the module, pick a row with j/k: `o` opens it in the Stripe
 -- dashboard, Enter starts a workspace tagged "stripe" with its details as
 -- the agent's first prompt. `r` fetches again now rather than waiting out
--- the 2 minutes between fetches.
+-- the 2 minutes between fetches (at most every 10 seconds).
 
 local API = "https://api.stripe.com/v1"
 local HEADER = (os.getenv("HOME") or "") .. "/.config/wsx/stripe-header"
 local EVERY = 120 -- seconds between fetches
+local SOONEST = 10 -- seconds after a fetch before `r` fetches again
 local FAILED_WINDOW = 7 * 86400 -- failures younger than this need attention
 local RECENT = 15 -- rows under "Recent payments"
 local URGENT = 72 * 3600 -- evidence deadlines closer than this are highlighted
@@ -411,7 +412,15 @@ return {
       end,
     },
     -- Due now: the render that follows shows "refreshing" and the next
-    -- tick fetches.
-    r = { label = "refresh", run = function() fetched_at = 0 end },
+    -- tick fetches. Not within SOONEST of the last one, so holding `r`
+    -- can't run through the API's rate limit.
+    r = {
+      label = "refresh",
+      run = function()
+        local since = os.time() - fetched_at
+        if since < SOONEST then error("fetched " .. since .. "s ago; try again in a few seconds") end
+        fetched_at = 0
+      end,
+    },
   },
 }

@@ -2,7 +2,7 @@
 -- pick a conversation with j/k, and press Enter to start a workspace tagged
 -- "support" whose agent gets the conversation as its first prompt; `o`
 -- opens it in the browser. `r` fetches again now rather than waiting out
--- the 2 minutes between fetches.
+-- the 2 minutes between fetches (at most every 10 seconds).
 --
 -- Copy to ~/.config/wsx/modules/support_tickets.lua, add "support_tickets"
 -- to a container (in a workspace's bar or a repo header's bar; Enter creates
@@ -48,6 +48,7 @@ local API = "https://app.ellocharlie.com/api/v1"
 local APP = "https://app.ellocharlie.com"
 local HEADER = (os.getenv("HOME") or "") .. "/.config/wsx/ellocharlie-header"
 local EVERY = 120 -- seconds between fetches (the API allows 100 a minute)
+local SOONEST = 10 -- seconds after a fetch before `r` fetches again
 local SHOWN = 20 -- conversations listed under "Open Conversations"; yours are all shown
 
 local CONVERSATIONS = [[
@@ -735,7 +736,15 @@ return {
       end,
     },
     -- Due now: the render that follows shows "refreshing" and the next
-    -- tick fetches.
-    r = { label = "refresh", run = function() fetched_at = 0 end },
+    -- tick fetches. Not within SOONEST of the last one, so holding `r`
+    -- can't run through the API's rate limit.
+    r = {
+      label = "refresh",
+      run = function()
+        local since = os.time() - fetched_at
+        if since < SOONEST then error("fetched " .. since .. "s ago; try again in a few seconds") end
+        fetched_at = 0
+      end,
+    },
   },
 }

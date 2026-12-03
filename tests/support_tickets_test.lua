@@ -299,7 +299,7 @@ test("r_fetches_before_the_interval", function()
   local mod = setup()
   H.refresh(mod)
   local before = #H.requests()
-  H.now = H.now + 5
+  H.now = H.now + 10
   mod.actions.r.run({}, "c1")
   assert(find(mod.render({}, 200), "refreshing"), "no refreshing line")
   mod.render({}, 200)
@@ -313,8 +313,17 @@ test("r_works_from_an_error_with_no_rows", function()
   local ok, e = pcall(mod.actions.enter.run, { workspaces = {} }, "refresh")
   assert(not ok and tostring(e):find("r refreshes", 1, true), tostring(e))
   H.env.ELLO_FAIL = nil
+  H.now = H.now + 10
   mod.actions.r.run({}, "refresh")
   assert(find(H.refresh(mod), "1001 Globex"), "didn't recover")
+end)
+
+test("r_too_soon_after_a_fetch_says_so", function()
+  local mod = setup()
+  H.refresh(mod)
+  local ok, e = pcall(mod.actions.r.run, {}, "c1")
+  assert(not ok and tostring(e):find("0s ago", 1, true), tostring(e))
+  assert(not find(mod.render({}, 200), "refreshing"), "fetch made due anyway")
 end)
 
 H.done()
