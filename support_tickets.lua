@@ -127,7 +127,8 @@ local auto_present = {} -- workspace names in auto_repo, as of the last refresh
 
 -- The id `render` gives its first line when no row has one (an error or an
 -- empty list): wsx only runs a key with a row selected, so without it `r`
--- couldn't refresh.
+-- couldn't refresh. Conversation ids are the API's, so a real one could be
+-- "refresh" too: Enter and `o` treat it as this only when it isn't.
 local REFRESH = "refresh"
 
 local function selectable(lines)
@@ -686,7 +687,7 @@ return {
     enter = {
       label = "start workspace",
       run = function(ctx, id)
-        if id == REFRESH then error("nothing to open here; r refreshes") end
+        if id == REFRESH and not by_id[id] then error("nothing to open here; r refreshes") end
         local c = by_id[id]
         if not c then error("conversation " .. id .. " is gone; wait for the next refresh") end
         local slug = slug_for(c)
@@ -722,7 +723,7 @@ return {
     o = {
       label = "open",
       run = function(ctx, id)
-        if id == REFRESH then error("nothing to open here; r refreshes") end
+        if id == REFRESH and not by_id[id] then error("nothing to open here; r refreshes") end
         local url = link(id)
         if not url then error("couldn't look up the ElloCharlie workspace address") end
         if opener == nil then
