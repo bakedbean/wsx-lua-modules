@@ -1,7 +1,8 @@
 -- Open support conversations from the ElloCharlie API. Tab to the module,
 -- pick a conversation with j/k, and press Enter to start a workspace tagged
 -- "support" whose agent gets the conversation as its first prompt; `o`
--- opens it in the browser.
+-- opens it in the browser. `r` fetches again now rather than waiting out
+-- the 2 minutes between fetches (at most every 10 seconds).
 --
 -- Copy to ~/.config/wsx/modules/support_tickets.lua, add "support_tickets"
 -- to a container (in a workspace's bar or a repo header's bar; Enter creates
@@ -47,6 +48,7 @@ local API = "https://app.ellocharlie.com/api/v1"
 local APP = "https://app.ellocharlie.com"
 local HEADER = (os.getenv("HOME") or "") .. "/.config/wsx/ellocharlie-header"
 local EVERY = 120 -- seconds between fetches (the API allows 100 a minute)
+local SOONEST = 10 -- seconds after a fetch before `r` fetches again
 local SHOWN = 20 -- conversations listed under "Open Conversations"; yours are all shown
 
 local CONVERSATIONS = [[
@@ -123,6 +125,21 @@ local auto_err -- why they can't, such as an unknown repo
 -- dashboard to create it) or "failed".
 local auto = {}
 local auto_present = {} -- workspace names in auto_repo, as of the last refresh
+
+-- The id `render` gives its first line when no row has one (an error or an
+-- empty list): wsx only runs a key with a row selected, so without it `r`
+-- couldn't refresh. Conversation ids are the API's, so a real one could be
+-- "refresh" too: Enter and `o` treat it as this only when it isn't.
+local REFRESH = "refresh"
+
+local function selectable(lines)
+  for _, l in ipairs(lines) do
+    if type(l) == "table" and l.id then return lines end
+  end
+  if type(lines[1]) == "string" then lines[1] = { { lines[1] } } end
+  if lines[1] then lines[1].id = REFRESH end
+  return lines
+end
 
 -- GET `path` and run `filter` over it; returns jq's output or nil and an
 -- error. Not `curl | jq`: without pipefail a failed curl would look like
@@ -589,7 +606,7 @@ return {
 
     local lines = {}
     if pending and not loaded then
-      return { { { fit("⟳ loading conversations…", width), "dim" } } }
+      return selectable({ { { fit("⟳ loading conversations…", width), "dim" } } })
     end
     if pending then lines[#lines + 1] = { { fit("⟳ refreshing…", width), "dim" } } end
     if err then lines[#lines + 1] = { { fit(err, width), "err" } } end
@@ -664,13 +681,14 @@ return {
     show(mine)
     section("Open Conversations", #others, others_total)
     show(others)
-    return lines
+    return selectable(lines)
   end,
 
   actions = {
     enter = {
       label = "start workspace",
       run = function(ctx, id)
+        if id == REFRESH and not by_id[id] then error("nothing to open here; r refreshes") end
         local c = by_id[id]
         if not c then error("conversation " .. id .. " is gone; wait for the next refresh") end
         local slug = slug_for(c)
@@ -706,6 +724,7 @@ return {
     o = {
       label = "open",
       run = function(ctx, id)
+        if id == REFRESH and not by_id[id] then error("nothing to open here; r refreshes") end
         local url = link(id)
         if not url then error("couldn't look up the ElloCharlie workspace address") end
         if opener == nil then
@@ -714,6 +733,17 @@ return {
         end
         local r = wsx.exec({ opener, url })
         if r.code and r.code ~= 0 then error(opener .. " couldn't open " .. url) end
+      end,
+    },
+    -- Due now: the render that follows shows "refreshing" and the next
+    -- tick fetches. Not within SOONEST of the last one, so holding `r`
+    -- can't run through the API's rate limit.
+    r = {
+      label = "refresh",
+      run = function()
+        local since = os.time() - fetched_at
+        if since < SOONEST then error("fetched " .. since .. "s ago; try again in a few seconds") end
+        fetched_at = 0
       end,
     },
   },

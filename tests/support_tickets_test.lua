@@ -295,4 +295,35 @@ test("enter_holds_off_the_background_create_then_gives_up_waiting", function()
   assert(#calls(home, "workspace create ssk-web --name 1001") == 1, read(home .. "/calls"))
 end)
 
+test("r_fetches_before_the_interval", function()
+  local mod = setup()
+  H.refresh(mod)
+  local before = #H.requests()
+  H.now = H.now + 10
+  mod.actions.r.run({}, "c1")
+  assert(find(mod.render({}, 200), "refreshing"), "no refreshing line")
+  mod.render({}, 200)
+  assert(#H.requests() > before, "r didn't fetch")
+end)
+
+test("r_works_from_an_error_with_no_rows", function()
+  local mod = setup({ env = { ELLO_FAIL = "1" } })
+  local lines = H.refresh(mod)
+  assert(lines[1].id == "refresh", "error line isn't selectable")
+  local ok, e = pcall(mod.actions.enter.run, { workspaces = {} }, "refresh")
+  assert(not ok and tostring(e):find("r refreshes", 1, true), tostring(e))
+  H.env.ELLO_FAIL = nil
+  H.now = H.now + 10
+  mod.actions.r.run({}, "refresh")
+  assert(find(H.refresh(mod), "1001 Globex"), "didn't recover")
+end)
+
+test("r_too_soon_after_a_fetch_says_so", function()
+  local mod = setup()
+  H.refresh(mod)
+  local ok, e = pcall(mod.actions.r.run, {}, "c1")
+  assert(not ok and tostring(e):find("0s ago", 1, true), tostring(e))
+  assert(not find(mod.render({}, 200), "refreshing"), "fetch made due anyway")
+end)
+
 H.done()
