@@ -7,7 +7,8 @@
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
 -- `pr-<number>`, tagged "review", whose agent gets the PR's description and
 -- changed files as context and waits for your direction rather than starting
--- a review. `o` opens the PR in the browser.
+-- a review. `o` opens the PR in the browser. `r` fetches the list again now
+-- rather than waiting out the minute between fetches.
 -- Matching is a heuristic: a workspace counts once wsx has seen its PR, and
 -- any `pr-<number>` workspace counts whatever its branch.
 --
@@ -76,6 +77,20 @@ local PROMPT = [[
 -- `fetched` when `prs` (and their ages) came in. Keyed by repo so the module can sit in
 -- several repos' bars without showing one repo's PRs in another's.
 local cache = {}
+
+-- The id `render` gives its first line when no row has one (an error or an
+-- empty list): wsx only runs a key with a row selected, so without it `r`
+-- couldn't refresh.
+local REFRESH = "refresh"
+
+local function selectable(lines)
+  for _, l in ipairs(lines) do
+    if type(l) == "table" and l.id then return lines end
+  end
+  if type(lines[1]) == "string" then lines[1] = { { lines[1] } } end
+  if lines[1] then lines[1].id = REFRESH end
+  return lines
+end
 
 local function slug(num) return "pr-" .. num end
 
@@ -217,13 +232,14 @@ return {
     if #c.prs == 0 and not c.err then
       lines[#lines + 1] = { { fit("no unreviewed pull requests", width), "ok" } }
     end
-    return lines
+    return selectable(lines)
   end,
 
   actions = {
     enter = {
       label = "workspace",
       run = function(ctx, id)
+        if id == REFRESH then error("nothing to open here; r refreshes") end
         local existing = workspace_for(ctx, id)
         if existing then
           wsx.open_workspace({ name = existing })
@@ -253,10 +269,20 @@ return {
     o = {
       label = "open",
       run = function(ctx, id)
+        if id == REFRESH then error("nothing to open here; r refreshes") end
         local r = wsx.exec({ "gh", "pr", "view", id, "--web" }, { timeout = 15 })
         if r.code ~= 0 or r.timed_out then
           error(r.stderr:match("[^\n]+") or "gh couldn't open #" .. id)
         end
+      end,
+    },
+    -- Stale now, so the render that follows fetches. The list stays if
+    -- that fails.
+    r = {
+      label = "refresh",
+      run = function(ctx)
+        local c = cache[ctx.repo and ctx.repo.path or ""]
+        if c then c.at = 0 end
       end,
     },
   },
