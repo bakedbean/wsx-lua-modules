@@ -188,4 +188,31 @@ test("action_on_vanished_id_errors", function()
   assert(not ok and tostring(e):find("next refresh", 1, true), tostring(e))
 end)
 
+test("r_fetches_before_the_interval", function()
+  local mod = load()
+  local before = #H.requests()
+  H.now = H.now + 5
+  mod.actions.r.run({}, "ch_jpy")
+  local first = mod.render({}, 200)
+  assert(find(first, "refreshing"), "no refreshing line")
+  mod.render({}, 200)
+  assert(#H.requests() > before, "r didn't fetch")
+end)
+
+test("r_works_with_no_rows_and_open_says_why", function()
+  H.reset()
+  H.env.STRIPE_FAIL = "1"
+  local mod = H.load("stripe.lua")
+  local lines = H.refresh(mod)
+  local ids = {}
+  for _, l in ipairs(lines) do if type(l) == "table" and l.id then ids[#ids + 1] = l.id end end
+  assert(#ids == 1, "want one selectable line, got " .. #ids)
+  local ok, e = pcall(mod.actions.o.run, {}, ids[1])
+  assert(not ok and tostring(e):find("r refreshes", 1, true), tostring(e))
+  H.env.STRIPE_FAIL = nil
+  mod.actions.r.run({}, ids[1])
+  lines = H.refresh(mod)
+  assert(find(lines, "Ada Lovelace"), "didn't recover")
+end)
+
 H.done()

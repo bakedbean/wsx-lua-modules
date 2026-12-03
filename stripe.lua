@@ -19,7 +19,8 @@
 -- A note also says when either limit was hit.
 -- Tab to the module, pick a row with j/k: `o` opens it in the Stripe
 -- dashboard, Enter starts a workspace tagged "stripe" with its details as
--- the agent's first prompt.
+-- the agent's first prompt. `r` fetches again now rather than waiting out
+-- the 2 minutes between fetches.
 
 local API = "https://api.stripe.com/v1"
 local HEADER = (os.getenv("HOME") or "") .. "/.config/wsx/stripe-header"
@@ -284,6 +285,20 @@ end
 
 local opener -- "open" on macOS, "xdg-open" elsewhere; set on first use
 
+-- The id `render` gives its first line when no row has one (an error or an
+-- empty list): wsx only runs a key with a row selected, so without it `r`
+-- couldn't refresh.
+local REFRESH = "refresh"
+
+local function selectable(lines)
+  for _, l in ipairs(lines) do
+    if type(l) == "table" and l.id then return lines end
+  end
+  if type(lines[1]) == "string" then lines[1] = { { lines[1] } } end
+  if lines[1] then lines[1].id = REFRESH end
+  return lines
+end
+
 local function item(id)
   local it = by_id[id]
   if not it then error(id .. " is gone; wait for the next refresh") end
@@ -339,7 +354,7 @@ return {
     end
 
     if pending and not loaded then
-      return { clip({ { "⟳ loading payments…", "dim" } }, width) }
+      return selectable({ clip({ { "⟳ loading payments…", "dim" } }, width) })
     end
     local lines = {}
     if pending then lines[#lines + 1] = clip({ { "⟳ refreshing…", "dim" } }, width) end
@@ -368,13 +383,14 @@ return {
     lines[#lines + 1] = ""
     lines[#lines + 1] = clip({ { "Recent payments (" .. #recent .. ")", "header" } }, width)
     for _, c in ipairs(recent) do add(recent_row(c, now), c.id) end
-    return lines
+    return selectable(lines)
   end,
 
   actions = {
     enter = {
       label = "start workspace",
       run = function(ctx, id)
+        if id == REFRESH then error("nothing to open here; r refreshes") end
         local it = item(id)
         wsx.create_workspace({
           name = it.id:lower():gsub("[^%w%-]", "-"), tags = { "stripe" }, prompt = prompt(it),
@@ -384,6 +400,7 @@ return {
     o = {
       label = "open",
       run = function(ctx, id)
+        if id == REFRESH then error("nothing to open here; r refreshes") end
         local url = link(item(id))
         if opener == nil then
           local r = wsx.exec({ "uname", "-s" })
@@ -393,5 +410,8 @@ return {
         if r.code and r.code ~= 0 then error(opener .. " couldn't open " .. url) end
       end,
     },
+    -- Due now: the render that follows shows "refreshing" and the next
+    -- tick fetches.
+    r = { label = "refresh", run = function() fetched_at = 0 end },
   },
 }
