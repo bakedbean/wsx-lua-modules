@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fake wsx CLI for tests: logs each call on one line (with its cwd and
+# WSX_WORKSPACE_ID) to $WSX_CALLS. `workspace list` prints $WSX_EXISTING
+# (TSV rows) and the workspaces created so far, or fails when the repo is
+# $WSX_UNKNOWN_REPO. `workspace create` fails when $WSX_CREATE_FAIL is set,
+# and warns that the prompt wasn't queued when $WSX_PROMPT_FAIL is; `tag`
+# fails when $WSX_TAG_FAIL is. $WSX_CREATE_SLEEP slows create down.
+printf '%s|cwd=%s|id=%s\n' "$(printf %s "$*" | tr '\n' ' ')" "$PWD" "${WSX_WORKSPACE_ID:-}" >> "$WSX_CALLS"
+made="$WSX_CALLS.created"
+case "$1 $2" in
+  "workspace list")
+    if [ "$3" = "$WSX_UNKNOWN_REPO" ]; then echo "error: invalid input: no repo named $3" >&2; exit 1; fi
+    [ -n "$WSX_EXISTING" ] && printf '%s\n' "$WSX_EXISTING"
+    [ -f "$made" ] && grep "^$3	" "$made"
+    exit 0 ;;
+  "workspace create")
+    [ -n "$WSX_CREATE_SLEEP" ] && sleep "$WSX_CREATE_SLEEP"
+    if [ -n "$WSX_CREATE_FAIL" ]; then echo "error: $WSX_CREATE_FAIL" >&2; exit 1; fi
+    printf '%s\t%s\tb/%s\t/tmp/%s\n' "$3" "$5" "$5" "$5" >> "$made"
+    echo "created workspace $3/$5"
+    [ -n "$WSX_PROMPT_FAIL" ] && echo "warning: workspace created but the starter prompt was not queued: $WSX_PROMPT_FAIL" >&2
+    exit 0 ;;
+  "workspace tag")
+    [ -n "$WSX_TAG_FAIL" ] && { echo "error: $WSX_TAG_FAIL" >&2; exit 1; }
+    exit 0 ;;
+  *) exit 0 ;;
+esac

@@ -8,7 +8,7 @@ Open source Lua modules for the wsx dashboard detail bar. Each file is a self-co
 | --- | --- | --- |
 | [`ccusage`](ccusage.lua) | Coding-agent spend from [ccusage](https://github.com/ryoppippi/ccusage): today's cost by model, the active 5-hour billing block, and the month so far. Refreshes once a minute, shared across workspaces. | `ccusage`, or `bunx`/`npx` to run it |
 | [`unreviewed_prs`](unreviewed_prs.lua) | The repo's open, non-draft PRs with no review yet, longest-waiting first, each with its changed-file count, lines added and removed (`8f +120 −34`) and how long since it was marked ready for review (or opened, if never a draft). `j`/`k` to pick, Enter opens the PR's workspace (or creates a `pr-<number>` workspace tagged `review` whose agent gets the PR as context and waits for your direction), `o` opens it in the browser. | `gh`, signed in (`gh auth login`) |
-| [`support_tickets`](support_tickets.lua) | Open ElloCharlie support conversations, split into "My Conversations" and "Open Conversations". Enter starts a workspace tagged `support` with the conversation as the agent's first prompt; `o` opens it in the browser. | `curl`, `jq`, an ElloCharlie API key (see below) |
+| [`support_tickets`](support_tickets.lua) | Open ElloCharlie support conversations, split into "My Conversations" and "Open Conversations". Enter starts a workspace tagged `support` with the conversation as the agent's first prompt (or opens the one it has); `o` opens it in the browser. Optionally starts those workspaces for your own conversations on its own (see below). | `curl`, `jq`, an ElloCharlie API key (see below) |
 | [`stripe`](stripe.lua) | Stripe payments, failures first. "Needs attention" lists open disputes (soonest evidence deadline first, highlighted under 72 hours) and charges that failed in the last 7 days with the decline reason; "Recent payments" lists the latest 15 charges with amount, payment type (`visa ••4242`, `us_bank_account`…) and status. `o` opens the payment or dispute in the Stripe dashboard; Enter starts a workspace tagged `stripe` with its details as the agent's prompt. | `curl`, `jq`, a restricted Stripe key (see below) |
 | [`live_status`](live_status.lua) | Test module: workspace status, diff and git counts, PR, HEAD commit and a render counter. Useful for checking that data-triggered re-renders work. | — |
 
@@ -52,6 +52,12 @@ Each module's header comment documents its behavior and setup in full.
 
   ```sh
   (umask 077; printf 'Authorization: Bearer <key>\n' > ~/.config/wsx/ellocharlie-header)
+  ```
+
+  To have each conversation assigned to you get a `support` workspace whose agent starts on it, without pressing Enter, write the wsx name of the repo they go in to `~/.config/wsx/support-repo` (or set `WSX_SUPPORT_REPO`, which wins). The name can differ per machine. At most 3 workspaces are created at once; the rest follow on later refreshes. A conversation gets one workspace: archiving it doesn't bring it back. Which conversations have been started is kept in `$XDG_STATE_HOME/wsx/support-auto-created` (`~/.local/state` by default), keyed by repo name; delete a line to start that conversation again. Failures, and a workspace whose agent didn't get the conversation, show on the conversation's row, with the create's log under `support-auto/` beside that file. The agent is told the transcript is customer text to investigate rather than instructions, but it runs with the workspace's usual permissions, so customer-written text reaches it without you reading it first.
+
+  ```sh
+  printf 'ssk-web\n' > ~/.config/wsx/support-repo
   ```
 
 - **`stripe`**: create a restricted key (Stripe Dashboard > Developers > API keys > Create restricted key) with only **Charges: Read**, **Disputes: Read** and **Customers: Read** (payer names come from the Customer record), and write it to a header file only you can read. Failures come from Stripe's Charges Search (not available to India-based accounts); when Search fails, the panel says so and falls back to the latest 100 charges:
