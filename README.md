@@ -7,6 +7,7 @@ Open source Lua modules for the wsx dashboard detail bar. Each file is a self-co
 | Module | What it shows | Needs |
 | --- | --- | --- |
 | [`ccusage`](ccusage.lua) | Coding-agent spend from [ccusage](https://github.com/ryoppippi/ccusage): today's cost by model, the active 5-hour billing block, and the month so far. Refreshes once a minute, shared across workspaces. | `ccusage`, or `bunx`/`npx` to run it |
+| [`token_heatmap`](token_heatmap.lua) | Daily coding-agent token usage from [ccusage](https://github.com/ryoppippi/ccusage) as a contribution graph like a GitHub profile's: a column per week and a row per weekday, newest on the right, shaded `·` `░` `▒` `▓` `█` by the quarter of active days each falls in. Shows as many weeks as fit, up to a year, with the total, today's tokens and a key. Refreshes every 5 minutes, shared across workspaces. | `ccusage`, or `bunx`/`npx` to run it |
 | [`unreviewed_prs`](unreviewed_prs.lua) | The repo's open, non-draft PRs with no review yet, longest-waiting first, each with its changed-file count, lines added and removed (`8f +120 −34`) and how long since it was marked ready for review (or opened, if never a draft). `j`/`k` to pick, Enter opens the PR's workspace (or creates a `pr-<number>` workspace tagged `review` whose agent gets the PR as context and waits for your direction), `o` opens it in the browser, `r` refreshes now (at most every 10 seconds). | `gh`, signed in (`gh auth login`) |
 | [`support_tickets`](support_tickets.lua) | Open ElloCharlie support conversations, split into "My Conversations" and "Open Conversations". Enter starts a workspace tagged `support` with the conversation as the agent's first prompt (or opens the one it has); `o` opens it in the browser; `r` refreshes now (at most every 10 seconds). Optionally starts those workspaces for your own conversations on its own (see below). | `curl`, `jq`, an ElloCharlie API key (see below) |
 | [`stripe`](stripe.lua) | Stripe payments, failures first. "Needs attention" lists open disputes (soonest evidence deadline first, highlighted under 72 hours) and charges that failed in the last 7 days with the decline reason; "Recent payments" lists the latest 15 charges with amount, payment type (`visa ••4242`, `us_bank_account`…) and status. `o` opens the payment or dispute in the Stripe dashboard; Enter starts a workspace tagged `stripe` with its details as the agent's prompt; `r` refreshes now (at most every 10 seconds). | `curl`, `jq`, a restricted Stripe key (see below) |
@@ -40,14 +41,14 @@ Each module's header comment documents its behavior and setup in full.
    }
    ```
 
-   Modules with `scope = "both"` (`ccusage`, `unreviewed_prs`, `support_tickets`, `stripe`) also work in a repo header's bar. In a repo header, Enter actions create workspaces in that repo.
+   Modules with `scope = "both"` (`ccusage`, `token_heatmap`, `unreviewed_prs`, `support_tickets`, `stripe`) also work in a repo header's bar. In a repo header, Enter actions create workspaces in that repo.
 
 3. Do any module-specific setup (below), then open the wsx dashboard. Tab to a module to use its keys.
 
 ### Module-specific setup
 
 - **`unreviewed_prs`**: run `gh auth login` once.
-- **`ccusage`**: nothing, if `ccusage`, `bunx` or `npx` is on your `PATH`.
+- **`ccusage`**, **`token_heatmap`**: nothing, if `ccusage`, `bunx` or `npx` is on your `PATH`.
 - **`support_tickets`**: create an API key with the `conversations:read` and `users:read` scopes (ElloCharlie Settings > API Keys) and write it to a header file only you can read, so it never appears in `ps`:
 
   ```sh
