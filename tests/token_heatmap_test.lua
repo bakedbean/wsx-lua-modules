@@ -45,7 +45,7 @@ end
 local function cells(row)
   local out = {}
   for i = 2, #row do
-    if type(row[i]) == "table" then out[#out + 1] = row[i] end
+    if type(row[i]) == "table" and row[i][1] == "▀" then out[#out + 1] = row[i] end
   end
   return out
 end
@@ -82,7 +82,7 @@ test("cache_reads_are_left_out", function()
   local mod = setup({ [key(0)] = 900 })
   local lines = mod.render({}, 200)
   assert(H.text(lines[1]) == "900 tokens in the last year", H.text(lines[1]))
-  assert(find(lines, "today 900"))
+  assert(H.text(lines[10]):find("  900  ", 1, true), H.text(lines[10]))
 end)
 
 test("fetches_from_the_first_shown_sunday", function()
@@ -122,7 +122,7 @@ test("today_is_underlined_and_later_days_are_blank", function()
   assert(today[2]:find("underline", 1, true), today[2])
   local cs = cells(rows(lines)[os.date("*t", os.time()).wday])
   assert(cs[#cs] == today, "today isn't the last tile in its row")
-  assert(find(lines, "today 5"))
+  assert(H.text(lines[10]):find("  5  ", 1, true), H.text(lines[10]))
 end)
 
 test("months_label_the_week_they_start", function()
@@ -192,7 +192,7 @@ test("malformed_output_is_an_error_and_keeps_good_data", function()
     cc.raw = raw
     H.now = H.now + 300
     local lines = mod.render({}, 80)
-    assert(find(lines, "today 7"), "lost good data on " .. raw)
+    assert(H.text(lines[10]):find("  7  ", 1, true), "lost good data on " .. raw)
     assert(H.text(lines[#lines]):find("^stale: unexpected ccusage output"), raw .. ": " .. H.text(lines[#lines]))
   end
   cc.raw = "not json"
@@ -223,6 +223,100 @@ test("fifty_two_weeks_isnt_called_a_year", function()
   local mod = setup({ [key(0)] = 10 })
   local lines = mod.render({}, 4 + 52 * 2 - 1)
   assert(H.text(lines[1]) == "10 tokens in the last 52 weeks", H.text(lines[1]))
+end)
+
+-- The text of the day line, and the key of the bracketed tile.
+local function footer(lines) return H.text(lines[10]) end
+local function bracketed(lines)
+  for d, row in ipairs(rows(lines)) do
+    local tiles = 0
+    for i = 2, #row do
+      if type(row[i]) == "table" and row[i][1] == "▀" then tiles = tiles + 1 end
+      if type(row[i]) == "table" and row[i][1] == "[" then return d, tiles + 1, #cells(row) end
+    end
+  end
+end
+
+test("the_day_line_shows_the_selected_day", function()
+  local mod = setup({ [key(0)] = 900 })
+  local lines = mod.render({}, 200)
+  local want = os.date("%a %b ", os.time()) .. tonumber(os.date("%d", os.time())) .. "  900  in 300 · out 300 · write 300 · $1.50"
+  assert(footer(lines):find(want, 1, true) == 1, footer(lines))
+  assert(lines[10].id == "day", "day line isn't selectable")
+  assert(footer(lines):find("Less", 1, true), "no key")
+end)
+
+test("a_day_without_usage_says_so", function()
+  local mod = setup({ [key(0)] = 900 })
+  mod.render({}, 200)
+  mod.actions.K.run({}, "day")
+  assert(footer(mod.render({}, 200)):find("  no usage", 1, true), footer(mod.render({}, 200)))
+end)
+
+test("keys_move_the_selection", function()
+  local mod = setup({ [key(-1)] = 1, [key(-7)] = 2, [key(-8)] = 3 })
+  local lines = mod.render({}, 200)
+  local wday = os.date("*t", os.time()).wday
+  local d, col, n = bracketed(lines)
+  assert(d == wday and col == n, "today isn't bracketed")
+
+  mod.actions.K.run({}, "day")
+  lines = mod.render({}, 200)
+  assert(footer(lines):find("  1  ", 1, true), footer(lines))
+  d = bracketed(lines)
+  assert(d == wday - 1, "K didn't go back a day")
+
+  mod.actions.h.run({}, "day")
+  lines = mod.render({}, 200)
+  assert(footer(lines):find("  3  ", 1, true), footer(lines))
+  d, col, n = bracketed(lines)
+  assert(d == wday - 1 and col == n - 1, "h didn't go back a week")
+
+  mod.actions.J.run({}, "day")
+  assert(footer(mod.render({}, 200)):find("  2  ", 1, true))
+
+  mod.actions.t.run({}, "day")
+  lines = mod.render({}, 200)
+  d, col, n = bracketed(lines)
+  assert(d == wday and col == n, "t didn't go back to today")
+end)
+
+test("moves_stay_within_the_graph", function()
+  local mod = setup()
+  mod.render({}, 200)
+  mod.actions.l.run({}, "day")
+  mod.actions.J.run({}, "day")
+  local d, col, n = bracketed(mod.render({}, 200))
+  assert(d == os.date("*t", os.time()).wday and col == n, "moved past today")
+
+  for _ = 1, 60 do mod.actions.h.run({}, "day") end
+  d, col = bracketed(mod.render({}, 200))
+  assert(col == 1, "didn't reach the first week: " .. tostring(col))
+  mod.actions.h.run({}, "day")
+  local d2, col2 = bracketed(mod.render({}, 200))
+  assert(d2 == d and col2 == 1, "moved before the first week")
+end)
+
+test("a_selection_off_a_narrower_graph_is_clamped", function()
+  local mod = setup()
+  mod.render({}, 200)
+  for _ = 1, 40 do mod.actions.h.run({}, "day") end
+  local lines = mod.render({}, 30)
+  local _, col = bracketed(lines)
+  assert(col == 1, tostring(col))
+  for _, l in ipairs(texts(lines)) do assert(utf8.len(l) <= 30, l) end
+end)
+
+test("brackets_fit_in_the_first_and_last_columns", function()
+  local mod = setup()
+  local width = 4 + 53 * 2 - 1
+  local lines = mod.render({}, width)
+  for _, l in ipairs(texts(lines)) do assert(utf8.len(l) <= width, l) end
+  for _ = 1, 60 do mod.actions.h.run({}, "day") end
+  lines = mod.render({}, width)
+  for _, l in ipairs(texts(lines)) do assert(utf8.len(l) <= width, l) end
+  local d = bracketed(lines)
+  assert(H.text(rows(lines)[d]):sub(1, 4):find("%[$"), H.text(rows(lines)[d]))
 end)
 
 H.done()

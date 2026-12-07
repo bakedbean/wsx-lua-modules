@@ -5,6 +5,12 @@
 -- the days with any usage split into quarters, brighter for more tokens. As
 -- many weeks are shown as fit, up to a year.
 --
+-- Press Tab to focus it, then h/l to move a week back or forward, K/J a day
+-- back or forward (j and k belong to wsx), and t to go back to today. The
+-- line under the graph shows the selected day: its tokens, how they split
+-- into input, output and cache writes, and what it cost. The selected tile
+-- is bracketed, [▀], and today is underlined.
+--
 -- The greens are hex colors, which need a wsx whose module styles accept
 -- `#rrggbb`. Older ones ignore them and fall back to the theme: dim for no
 -- usage and the theme's green for the rest. Edit SHADES to recolor.
@@ -157,6 +163,16 @@ local function first_sunday(now)
   return day(t, -(t.wday - 1) - (MAX_WEEKS - 1) * 7)
 end
 
+-- The "YYYY-MM-DD" key `n` days after `key`.
+local function shift(key, n)
+  local y, m, d = key:match("^(%d+)-(%d+)-(%d+)$")
+  return os.date("%Y-%m-%d", day({ year = tonumber(y), month = tonumber(m), day = tonumber(d) }, n))
+end
+
+-- The selected day, and the range the last render showed, which moves stay
+-- inside. A nil key follows today, past midnight too.
+local cursor = { key = nil, first = nil, today = nil }
+
 local cache = { at = nil, days = nil, err = nil }
 
 -- Each local day with usage, keyed "YYYY-MM-DD", for the last MAX_WEEKS
@@ -239,6 +255,35 @@ local function level(n, th)
   return 4
 end
 
+-- "Thu Dec 3  213K  in 41K · out 45K · write 123K · $3.00", cut down to
+-- what fits in `width`. Returns the spans and how wide they are.
+local function day_line(d, key, width)
+  local ts = day({ year = tonumber(key:sub(1, 4)), month = tonumber(key:sub(6, 7)), day = tonumber(key:sub(9, 10)) })
+  local date = os.date("%a %b ", ts) .. tonumber(os.date("%d", ts))
+  -- Drop the weekday before the total.
+  if d and d.n > 0 and #date + 2 + #short(d.n) > width then date = date:sub(5) end
+  local spans = { { fit(date, width), "header" } }
+  local used = utf8.len(spans[1][1])
+  local function add(text, style)
+    if used + utf8.len(text) > width then return false end
+    spans[#spans + 1] = { text, style }
+    used = used + utf8.len(text)
+    return true
+  end
+  if not d or d.n <= 0 then
+    add("  no usage", "dim")
+    return spans, used
+  end
+  if not add("  " .. short(d.n), "ok bold") then return spans, used end
+  local parts = { "in " .. short(d.input), "out " .. short(d.output), "write " .. short(d.write) }
+  if COUNT_CACHE_READS then parts[#parts + 1] = "read " .. short(d.read) end
+  parts[#parts + 1] = string.format("$%.2f", d.cost)
+  for i, p in ipairs(parts) do
+    if not add((i == 1 and "  " or " · ") .. p, "dim") then break end
+  end
+  return spans, used
+end
+
 -- The graph for the weeks that fit in `width`, ending with this week.
 local function graph(days, now, width)
   -- Cells are a glyph and a gap; when even a few weeks won't fit that way,
@@ -255,6 +300,11 @@ local function graph(days, now, width)
   local today_key = os.date("%Y-%m-%d", now)
   local start = day(today, -(today.wday - 1) - (weeks - 1) * 7)
   local start_t = os.date("*t", start)
+  local first_key = os.date("%Y-%m-%d", start)
+  cursor.first, cursor.today = first_key, today_key
+  local sel = cursor.key or today_key
+  if sel < first_key then sel = first_key end
+  if sel > today_key then sel = today_key end
 
   -- Every shown day, by column then row; nil past today.
   local cols, total, used = {}, 0, {}
@@ -314,16 +364,36 @@ local function graph(days, now, width)
       else
         local lv = level(c.n, th)
         local style = SHADES[lv]
-        if c.key == today_key then style = style .. " underline" end
+        local selected = c.key == sel
+        if cell == 1 then
+          -- No gaps to put brackets in: underline the selection instead.
+          if selected then style = style .. " underline" end
+        elseif c.key == today_key then
+          style = style .. " underline"
+        end
+        if selected and cell == 2 then
+          -- The gap before the tile (or the label's last column) opens the bracket.
+          if w == 1 then
+            line[1][1] = line[1][1]:sub(1, LABEL - 1)
+          else
+            line[#line] = nil
+          end
+          line[#line + 1] = { "[", "header" }
+        end
         line[#line + 1] = { TILE, style }
-        if gap ~= "" then line[#line + 1] = gap end
+        if selected and cell == 2 then
+          if gap ~= "" or LABEL + weeks * cell <= width then line[#line + 1] = { "]", "header" } end
+        elseif gap ~= "" then
+          line[#line + 1] = gap
+        end
       end
     end
     lines[#lines + 1] = line
   end
 
-  -- Today on the left, the key on the right when there's room.
-  local today_text = "today " .. short(days[today_key] and days[today_key].n or 0)
+  -- The selected day on the left, the key on the right when there's room.
+  local footer, footer_width = day_line(days[sel], sel, width)
+  footer.id = "day"
   local key = { { "Less ", "dim" } }
   for lv = 0, 4 do
     key[#key + 1] = { TILE, SHADES[lv] }
@@ -331,15 +401,24 @@ local function graph(days, now, width)
   end
   key[#key + 1] = { "More", "dim" }
   local key_width = 5 + 5 * 2 + 4
-  local footer = { { fit(today_text, width), "dim" } }
   local used_width = LABEL + weeks * cell - (cell == 2 and 1 or 0)
-  local room = math.min(width, used_width) - #today_text - key_width
+  local room = math.min(width, used_width) - footer_width - key_width
   if room >= 1 then
     footer[#footer + 1] = string.rep(" ", room)
     for _, s in ipairs(key) do footer[#footer + 1] = s end
   end
   lines[#lines + 1] = footer
   return lines
+end
+
+-- Moves the selection `n` days, staying within what the graph last showed:
+-- forward stops at today, back past the first week does nothing.
+local function move(n)
+  local today = cursor.today or os.date("%Y-%m-%d", os.time())
+  local to = shift(cursor.key or today, n)
+  if to > today then to = today end
+  if cursor.first and to < cursor.first then return end
+  cursor.key = to ~= today and to or nil
 end
 
 return {
@@ -365,4 +444,12 @@ return {
     end
     return lines
   end,
+
+  actions = {
+    h = { label = "-wk", run = function() move(-7) end },
+    l = { label = "+wk", run = function() move(7) end },
+    K = { label = "-day", run = function() move(-1) end },
+    J = { label = "+day", run = function() move(1) end },
+    t = { label = "today", run = function() cursor.key = nil end },
+  },
 }
