@@ -17,6 +17,12 @@
 
 local REFRESH_SECS = 300
 local MAX_WEEKS = 53
+-- Cache reads are the agent rereading its context on every step: usually
+-- over 90% of all tokens, so counting them mostly measures how long sessions
+-- ran. Off counts input, output and cache creation; on adds cache reads.
+local COUNT_CACHE_READS = false
+local COUNTED = { "inputTokens", "outputTokens", "cacheCreationTokens" }
+if COUNT_CACHE_READS then COUNTED[#COUNTED + 1] = "cacheReadTokens" end
 
 -- A minimal JSON decoder: enough for ccusage's output.
 local json = {}
@@ -164,10 +170,16 @@ local function fetch(now)
   end
   local tokens = {}
   for _, d in ipairs(daily.daily) do
-    if type(d) ~= "table" or type(d.period) ~= "string" or type(d.totalTokens or 0) ~= "number" then
+    if type(d) ~= "table" or type(d.period) ~= "string" then
       return nil, "unexpected ccusage output: bad daily entry"
     end
-    tokens[d.period] = (tokens[d.period] or 0) + (d.totalTokens or 0)
+    local n = 0
+    for _, field in ipairs(COUNTED) do
+      local v = d[field] or 0
+      if type(v) ~= "number" then return nil, "unexpected ccusage output: bad " .. field end
+      n = n + v
+    end
+    tokens[d.period] = (tokens[d.period] or 0) + n
   end
   return tokens
 end

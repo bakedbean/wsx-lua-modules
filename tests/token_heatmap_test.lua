@@ -11,7 +11,12 @@ wsx.exec = function(argv)
   if cc.fail then return { code = 1, stdout = "", stderr = cc.fail, timed_out = false } end
   local rows = {}
   for period, n in pairs(cc.days or {}) do
-    rows[#rows + 1] = ('{"period":"%s","totalTokens":%d,"totalCost":1.5}'):format(period, n)
+    -- n split across the counted kinds, plus cache reads that must be left out.
+    local input = n // 3
+    local output = n // 3
+    local create = n - input - output
+    rows[#rows + 1] = ('{"period":"%s","inputTokens":%d,"outputTokens":%d,"cacheCreationTokens":%d,"cacheReadTokens":%d,"totalTokens":%d,"totalCost":1.5}')
+      :format(period, input, output, create, n * 50, n * 51)
   end
   table.sort(rows)
   return { code = 0, stdout = '{"daily":[' .. table.concat(rows, ",") .. '],"totals":{}}', stderr = "", timed_out = false }
@@ -71,6 +76,13 @@ test("a_year_fits_at_full_width", function()
   assert(H.text(lines[4]):sub(1, 4) == "Mon ")
   assert(H.text(lines[6]):sub(1, 4) == "Wed ")
   assert(H.text(lines[8]):sub(1, 4) == "Fri ")
+end)
+
+test("cache_reads_are_left_out", function()
+  local mod = setup({ [key(0)] = 900 })
+  local lines = mod.render({}, 200)
+  assert(H.text(lines[1]) == "900 tokens in the last year", H.text(lines[1]))
+  assert(find(lines, "today 900"))
 end)
 
 test("fetches_from_the_first_shown_sunday", function()
@@ -172,7 +184,7 @@ test("malformed_output_is_an_error_and_keeps_good_data", function()
   local mod = setup({ [key(0)] = 7 })
   mod.render({}, 80)
   for _, raw in ipairs({
-    '{"daily":[{"period":"2026-01-01","totalTokens":"oops"}]}',
+    '{"daily":[{"period":"2026-01-01","outputTokens":"oops"}]}',
     '{"daily":42}',
     '{"totals":{}}',
     '[1,2]',
