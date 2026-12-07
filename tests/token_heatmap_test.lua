@@ -35,14 +35,17 @@ local function rows(lines)
   return out
 end
 
--- Cell spans of a weekday row, without the label.
+-- Tile spans of a weekday row: days after today have none.
 local function cells(row)
   local out = {}
-  for i = 2, #row do out[#out + 1] = row[i] end
+  for i = 2, #row do
+    if type(row[i]) == "table" then out[#out + 1] = row[i] end
+  end
   return out
 end
 
-local function glyph(sp) return (type(sp) == "table" and sp[1] or sp):gsub(" ", "") end
+-- The hex color a tile's style ends with.
+local function hex(sp) return sp[2]:match("#%x+") end
 
 -- The cell for `n` days from now (n <= 0): its weekday row, counting
 -- columns back from this week.
@@ -59,7 +62,11 @@ test("a_year_fits_at_full_width", function()
   local lines = mod.render({}, 200)
   assert(#lines == 10, #lines)
   assert(H.text(lines[1]) == "10 tokens in the last year", H.text(lines[1]))
-  for _, r in ipairs(rows(lines)) do assert(#cells(r) == 53, #cells(r)) end
+  local wday = os.date("*t", os.time()).wday
+  for d, r in ipairs(rows(lines)) do
+    assert(#cells(r) == (d <= wday and 53 or 52), d .. ": " .. #cells(r))
+    for _, c in ipairs(cells(r)) do assert(c[1] == "▀", c[1]) end
+  end
   assert(H.text(lines[4]):sub(1, 4) == "Mon ")
   assert(H.text(lines[6]):sub(1, 4) == "Wed ")
   assert(H.text(lines[8]):sub(1, 4) == "Fri ")
@@ -79,13 +86,20 @@ end)
 test("quartiles_set_the_shade", function()
   local mod = setup({ [key(-1)] = 100, [key(-2)] = 200, [key(-3)] = 300, [key(-4)] = 4000 })
   local lines = mod.render({}, 200)
-  assert(glyph(cell(lines, -1)) == "░", glyph(cell(lines, -1)))
-  assert(glyph(cell(lines, -2)) == "▒", glyph(cell(lines, -2)))
-  assert(glyph(cell(lines, -3)) == "▓", glyph(cell(lines, -3)))
-  assert(glyph(cell(lines, -4)) == "█", glyph(cell(lines, -4)))
-  assert(cell(lines, -4)[2] == "ok bold", cell(lines, -4)[2])
-  local empty = cell(lines, -5)
-  assert(glyph(empty) == "·" and empty[2] == "dim", glyph(empty))
+  assert(hex(cell(lines, -1)) == "#0e4429", cell(lines, -1)[2])
+  assert(hex(cell(lines, -2)) == "#006d32", cell(lines, -2)[2])
+  assert(hex(cell(lines, -3)) == "#26a641", cell(lines, -3)[2])
+  assert(hex(cell(lines, -4)) == "#39d353", cell(lines, -4)[2])
+  assert(cell(lines, -5)[2] == "dim #2d333b", cell(lines, -5)[2])
+end)
+
+test("theme_colors_come_before_hex_for_older_hosts", function()
+  local mod = setup({ [key(-1)] = 100, [key(-2)] = 200, [key(-3)] = 300, [key(-4)] = 4000 })
+  local lines = mod.render({}, 200)
+  -- Older hosts ignore the hex word and keep the theme color before it.
+  assert(cell(lines, -1)[2]:match("^ok #"), cell(lines, -1)[2])
+  assert(cell(lines, -4)[2]:match("^ok bold #"), cell(lines, -4)[2])
+  assert(cell(lines, -5)[2]:match("^dim #"), cell(lines, -5)[2])
 end)
 
 test("today_is_underlined_and_later_days_are_blank", function()
@@ -93,11 +107,8 @@ test("today_is_underlined_and_later_days_are_blank", function()
   local lines = mod.render({}, 200)
   local today = cell(lines, 0)
   assert(today[2]:find("underline", 1, true), today[2])
-  local wday = os.date("*t", os.time()).wday
-  for d = wday + 1, 7 do
-    local cs = cells(rows(lines)[d])
-    assert(glyph(cs[#cs]) == "", "day after today drawn: " .. d)
-  end
+  local cs = cells(rows(lines)[os.date("*t", os.time()).wday])
+  assert(cs[#cs] == today, "today isn't the last tile in its row")
   assert(find(lines, "today 5"))
 end)
 
@@ -114,12 +125,12 @@ end)
 test("narrow_widths_show_fewer_weeks", function()
   local mod = setup({ [key(0)] = 1500000 })
   local lines = mod.render({}, 30)
-  for _, r in ipairs(rows(lines)) do assert(#cells(r) == 13, #cells(r)) end
+  assert(#cells(rows(lines)[1]) == 13, #cells(rows(lines)[1]))
   for _, l in ipairs(texts(lines)) do assert(utf8.len(l) <= 30, l) end
   assert(H.text(lines[1]) == "1.5M tokens in the last 13 we…" or H.text(lines[1]) == "1.5M tokens, 13w", H.text(lines[1]))
 
   lines = mod.render({}, 12)
-  for _, r in ipairs(rows(lines)) do assert(#cells(r) == 8, #cells(r)) end
+  assert(#cells(rows(lines)[1]) == 8, #cells(rows(lines)[1]))
   for _, l in ipairs(texts(lines)) do assert(utf8.len(l) <= 12, l) end
 end)
 

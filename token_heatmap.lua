@@ -1,8 +1,13 @@
 -- Daily coding-agent token usage from ccusage (https://github.com/ryoppippi/ccusage),
 -- drawn as a contribution graph like the one on a GitHub profile: one column
--- per week, one row per weekday, newest week on the right. Darker cells mean
--- more tokens: ░ ▒ ▓ █ split the days with any usage into quarters, and · is
--- a day with none. As many weeks are shown as fit, up to a year.
+-- per week, one row per weekday, newest week on the right. Each day is a
+-- square tile (▀, with gaps on every side) in one of GitHub's five greens:
+-- the days with any usage split into quarters, brighter for more tokens. As
+-- many weeks are shown as fit, up to a year.
+--
+-- The greens are hex colors, which need a wsx whose module styles accept
+-- `#rrggbb`. Older ones ignore them and fall back to the theme: dim for no
+-- usage and the theme's green for the rest. Edit SHADES to recolor.
 -- Copy to ~/.config/wsx/modules/token_heatmap.lua and add "token_heatmap" to a
 -- container, in a workspace's bar or a repo header's bar (it doesn't read `ctx`).
 --
@@ -173,8 +178,16 @@ local function fit(s, n)
   return s:sub(1, utf8.offset(s, n) - 1) .. "…"
 end
 
-local GLYPHS = { "░", "▒", "▓", "█" }
-local EMPTY = "·"
+local TILE = "▀" -- the top half of a cell: about square, with a gap below
+-- Style per level, 0 (no usage) to 4: a theme color for hosts without hex
+-- support, then the hex color, which wins where it's understood.
+local SHADES = {
+  [0] = "dim #2d333b",
+  "ok #0e4429",
+  "ok #006d32",
+  "ok #26a641",
+  "ok bold #39d353",
+}
 local LABEL = 4 -- width of the "Mon " column
 local DAY_LABELS = { [2] = "Mon", [4] = "Wed", [6] = "Fri" } -- by os.date wday
 
@@ -266,9 +279,10 @@ local function graph(tokens, now, width)
         line[#line + 1] = " " .. gap
       else
         local lv = level(c.n, th)
-        local style = lv == 0 and "dim" or (lv == 4 and "ok bold" or "ok")
+        local style = SHADES[lv]
         if c.key == today_key then style = style .. " underline" end
-        line[#line + 1] = { (lv == 0 and EMPTY or GLYPHS[lv]) .. gap, style }
+        line[#line + 1] = { TILE, style }
+        if gap ~= "" then line[#line + 1] = gap end
       end
     end
     lines[#lines + 1] = line
@@ -276,12 +290,13 @@ local function graph(tokens, now, width)
 
   -- Today on the left, the key on the right when there's room.
   local today_text = "today " .. short(tokens[today_key] or 0)
-  local key = { { "Less ", "dim" }, { EMPTY .. " ", "dim" } }
-  for i, g in ipairs(GLYPHS) do
-    key[#key + 1] = { g .. " ", i == 4 and "ok bold" or "ok" }
+  local key = { { "Less ", "dim" } }
+  for lv = 0, 4 do
+    key[#key + 1] = { TILE, SHADES[lv] }
+    key[#key + 1] = " "
   end
   key[#key + 1] = { "More", "dim" }
-  local key_width = 5 + 2 + 4 * 2 + 4
+  local key_width = 5 + 5 * 2 + 4
   local footer = { { fit(today_text, width), "dim" } }
   local used_width = LABEL + weeks * cell - (cell == 2 and 1 or 0)
   local room = math.min(width, used_width) - #today_text - key_width
