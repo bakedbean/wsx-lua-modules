@@ -113,7 +113,13 @@ local runners = {
 local runner -- the first runner that started, once found
 
 local function ccusage(args)
-  local candidates = runner and { runner } or runners
+  -- The runner that worked last time goes first, then the rest, so one that
+  -- has since gone missing falls back instead of failing for good.
+  local candidates = {}
+  if runner then candidates[1] = runner end
+  for _, r in ipairs(runners) do
+    if r ~= runner then candidates[#candidates + 1] = r end
+  end
   for _, r in ipairs(candidates) do
     local argv = {}
     for _, a in ipairs(r) do argv[#argv + 1] = a end
@@ -152,9 +158,16 @@ local function fetch(now)
   local since = os.date("%Y%m%d", first_sunday(now))
   local daily, err = ccusage({ "daily", "--json", "--offline", "--since", since })
   if not daily then return nil, err end
+  -- Anything unexpected is an error, so it can't replace good data with zeros.
+  if type(daily) ~= "table" or type(daily.daily) ~= "table" then
+    return nil, "unexpected ccusage output: no daily list"
+  end
   local tokens = {}
-  for _, d in ipairs(daily.daily or {}) do
-    if d.period then tokens[d.period] = (tokens[d.period] or 0) + (d.totalTokens or 0) end
+  for _, d in ipairs(daily.daily) do
+    if type(d) ~= "table" or type(d.period) ~= "string" or type(d.totalTokens or 0) ~= "number" then
+      return nil, "unexpected ccusage output: bad daily entry"
+    end
+    tokens[d.period] = (tokens[d.period] or 0) + (d.totalTokens or 0)
   end
   return tokens
 end
@@ -242,11 +255,13 @@ local function graph(tokens, now, width)
   local th = thresholds(used)
 
   local lines = {}
-  local caption = " tokens in " .. (weeks >= 52 and "the last year" or ("the last " .. weeks .. " weeks"))
-  if #short(total) + #caption > width then caption = " tokens, " .. weeks .. "w" end
+  -- 53 weeks always cover a year; 52 can fall a few days short.
+  local amount = fit(short(total), width)
+  local caption = " tokens in " .. (weeks == MAX_WEEKS and "the last year" or ("the last " .. weeks .. " weeks"))
+  if #amount + #caption > width then caption = " tokens, " .. weeks .. "w" end
   lines[#lines + 1] = {
-    { short(total), "ok bold" },
-    { fit(caption, width - #short(total)), "dim" },
+    { amount, "ok bold" },
+    { fit(caption, width - utf8.len(amount)), "dim" },
   }
 
   -- Month names over the first week that starts in each month, skipped where

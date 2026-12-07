@@ -7,6 +7,7 @@ wsx.exec = function(argv)
   cc.calls = cc.calls + 1
   cc.argv[#cc.argv + 1] = argv
   if cc.missing and argv[1] == cc.missing then error("No such file or directory") end
+  if cc.raw then return { code = 0, stdout = cc.raw, stderr = "", timed_out = false } end
   if cc.fail then return { code = 1, stdout = "", stderr = cc.fail, timed_out = false } end
   local rows = {}
   for period, n in pairs(cc.days or {}) do
@@ -24,7 +25,7 @@ end
 
 local function setup(days)
   H.reset()
-  cc.calls, cc.argv, cc.fail, cc.missing, cc.days = 0, {}, nil, nil, days or {}
+  cc.calls, cc.argv, cc.fail, cc.missing, cc.raw, cc.days = 0, {}, nil, nil, nil, days or {}
   return H.load("token_heatmap.lua")
 end
 
@@ -165,6 +166,51 @@ test("falls_back_to_bunx", function()
   local lines = mod.render({}, 80)
   assert(#lines == 10, H.text(lines[1]))
   assert(cc.argv[2][1] == "bunx" and cc.argv[2][2] == "ccusage")
+end)
+
+test("malformed_output_is_an_error_and_keeps_good_data", function()
+  local mod = setup({ [key(0)] = 7 })
+  mod.render({}, 80)
+  for _, raw in ipairs({
+    '{"daily":[{"period":"2026-01-01","totalTokens":"oops"}]}',
+    '{"daily":42}',
+    '{"totals":{}}',
+    '[1,2]',
+  }) do
+    cc.raw = raw
+    H.now = H.now + 300
+    local lines = mod.render({}, 80)
+    assert(find(lines, "today 7"), "lost good data on " .. raw)
+    assert(H.text(lines[#lines]):find("^stale: unexpected ccusage output"), raw .. ": " .. H.text(lines[#lines]))
+  end
+  cc.raw = "not json"
+  H.now = H.now + 300
+  local lines = mod.render({}, 80)
+  assert(H.text(lines[#lines]):find("^stale: can't read ccusage output"), H.text(lines[#lines]))
+end)
+
+test("a_runner_that_disappears_falls_back", function()
+  local mod = setup()
+  mod.render({}, 80)
+  assert(cc.argv[1][1] == "ccusage")
+  cc.missing = "ccusage"
+  H.now = H.now + 300
+  local lines = mod.render({}, 80)
+  assert(#lines == 10, H.text(lines[#lines]))
+  assert(cc.argv[#cc.argv][1] == "bunx", cc.argv[#cc.argv][1])
+end)
+
+test("large_totals_fit_tiny_widths", function()
+  for w = 1, 8 do
+    local mod = setup({ [key(0)] = 123456789 })
+    for _, l in ipairs(texts(mod.render({}, w))) do assert(utf8.len(l) <= w, w .. ": " .. l) end
+  end
+end)
+
+test("fifty_two_weeks_isnt_called_a_year", function()
+  local mod = setup({ [key(0)] = 10 })
+  local lines = mod.render({}, 4 + 52 * 2 - 1)
+  assert(H.text(lines[1]) == "10 tokens in the last 52 weeks", H.text(lines[1]))
 end)
 
 H.done()
