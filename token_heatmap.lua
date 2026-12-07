@@ -157,9 +157,10 @@ local function first_sunday(now)
   return day(t, -(t.wday - 1) - (MAX_WEEKS - 1) * 7)
 end
 
-local cache = { at = nil, tokens = nil, err = nil }
+local cache = { at = nil, days = nil, err = nil }
 
--- Tokens per local day, keyed "YYYY-MM-DD", for the last MAX_WEEKS weeks.
+-- Each local day with usage, keyed "YYYY-MM-DD", for the last MAX_WEEKS
+-- weeks: { n = counted tokens, input, output, write, read, cost }.
 local function fetch(now)
   local since = os.date("%Y%m%d", first_sunday(now))
   local daily, err = ccusage({ "daily", "--json", "--offline", "--since", since })
@@ -168,20 +169,26 @@ local function fetch(now)
   if type(daily) ~= "table" or type(daily.daily) ~= "table" then
     return nil, "unexpected ccusage output: no daily list"
   end
-  local tokens = {}
+  local days = {}
   for _, d in ipairs(daily.daily) do
     if type(d) ~= "table" or type(d.period) ~= "string" then
       return nil, "unexpected ccusage output: bad daily entry"
     end
-    local n = 0
-    for _, field in ipairs(COUNTED) do
-      local v = d[field] or 0
-      if type(v) ~= "number" then return nil, "unexpected ccusage output: bad " .. field end
-      n = n + v
+    for _, field in ipairs({ "inputTokens", "outputTokens", "cacheCreationTokens", "cacheReadTokens", "totalCost" }) do
+      if type(d[field] or 0) ~= "number" then return nil, "unexpected ccusage output: bad " .. field end
     end
-    tokens[d.period] = (tokens[d.period] or 0) + n
+    local n = 0
+    for _, field in ipairs(COUNTED) do n = n + (d[field] or 0) end
+    local day = days[d.period] or { n = 0, input = 0, output = 0, write = 0, read = 0, cost = 0 }
+    day.n = day.n + n
+    day.input = day.input + (d.inputTokens or 0)
+    day.output = day.output + (d.outputTokens or 0)
+    day.write = day.write + (d.cacheCreationTokens or 0)
+    day.read = day.read + (d.cacheReadTokens or 0)
+    day.cost = day.cost + (d.totalCost or 0)
+    days[d.period] = day
   end
-  return tokens
+  return days
 end
 
 -- 1234 → "1.2K", 5600000 → "5.6M".
@@ -233,7 +240,7 @@ local function level(n, th)
 end
 
 -- The graph for the weeks that fit in `width`, ending with this week.
-local function graph(tokens, now, width)
+local function graph(days, now, width)
   -- Cells are a glyph and a gap; when even a few weeks won't fit that way,
   -- drop the gap.
   local cell = 2
@@ -257,7 +264,7 @@ local function graph(tokens, now, width)
       local ts = day(start_t, (w - 1) * 7 + d - 1)
       local key = os.date("%Y-%m-%d", ts)
       if key > today_key then break end
-      local n = tokens[key] or 0
+      local n = days[key] and days[key].n or 0
       col[d] = { key = key, n = n, ts = ts }
       total = total + n
       if n > 0 then used[#used + 1] = n end
@@ -316,7 +323,7 @@ local function graph(tokens, now, width)
   end
 
   -- Today on the left, the key on the right when there's room.
-  local today_text = "today " .. short(tokens[today_key] or 0)
+  local today_text = "today " .. short(days[today_key] and days[today_key].n or 0)
   local key = { { "Less ", "dim" } }
   for lv = 0, 4 do
     key[#key + 1] = { TILE, SHADES[lv] }
@@ -344,15 +351,15 @@ return {
   render = function(ctx, width)
     local now = os.time()
     if not cache.at or now - cache.at >= REFRESH_SECS then
-      local tokens, err = fetch(now)
+      local days, err = fetch(now)
       cache.at = now
-      if tokens then cache.tokens, cache.err = tokens, nil else cache.err = err end
+      if days then cache.days, cache.err = days, nil else cache.err = err end
     end
 
-    if not cache.tokens then
+    if not cache.days then
       return { { { fit(cache.err or "no data", width), "err" } } }
     end
-    local lines = graph(cache.tokens, now, width)
+    local lines = graph(cache.days, now, width)
     if cache.err then
       lines[#lines + 1] = { { fit("stale: " .. cache.err, width), "err" } }
     end
