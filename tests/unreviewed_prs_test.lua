@@ -2,16 +2,27 @@ local H = dofile("tests/harness.lua")
 local test, find = H.test, H.find
 
 -- `gh` is stubbed here rather than on PATH: each test sets what it answers.
+-- With `gh.json`, the module's own `--jq` filter runs on that response.
+local real_exec = wsx.exec
 local gh = { calls = 0 }
-wsx.exec = function()
+wsx.exec = function(argv)
   gh.calls = gh.calls + 1
   if gh.fail then return { code = 1, stdout = "", stderr = gh.fail, timed_out = false } end
+  if gh.json then
+    local filter
+    for i, a in ipairs(argv) do if a == "--jq" then filter = argv[i + 1] end end
+    local path = os.tmpname()
+    local f = io.open(path, "w"); f:write(gh.json); f:close()
+    local r = real_exec({ "sh", "-c", 'jq -r "$1" <"$2"', "sh", filter, path })
+    os.remove(path)
+    return r
+  end
   return { code = 0, stdout = gh.out or "", stderr = "", timed_out = false }
 end
 
-local function setup(out)
+local function setup(out, json)
   H.reset()
-  gh.calls, gh.fail, gh.out = 0, nil, out
+  gh.calls, gh.fail, gh.out, gh.json = 0, nil, out, json
   return H.load("unreviewed_prs.lua")
 end
 
@@ -87,6 +98,30 @@ test("r_before_any_render_does_nothing", function()
   local mod = setup("")
   mod.actions.r.run(A, "refresh")
   assert(gh.calls == 0)
+end)
+
+-- GitHub's `review:none` still returns PRs whose only reviews are comments.
+test("comment_reviews_from_others_drop_the_pr", function()
+  local function pr(num, author, reviewers)
+    local reviews = {}
+    for _, r in ipairs(reviewers) do
+      reviews[#reviews + 1] = ('{"author":{"login":"%s","__typename":"%s"}}'):format(r[1], r[2])
+    end
+    return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
+      .. '"changedFiles":1,"additions":1,"deletions":0,"author":{"login":"%s"},'
+      .. '"reviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
+      :format(num, num, num, author, table.concat(reviews, ","))
+  end
+  local json = '{"data":{"search":{"nodes":[' .. table.concat({
+    pr(1, "ann", {}),
+    pr(2, "ann", { { "bob", "User" } }),
+    pr(3, "ann", { { "ann", "User" } }),
+    pr(4, "ann", { { "copilot-pull-request-reviewer", "Bot" } }),
+    "{}",
+  }, ",") .. ']}}}'
+  local lines = setup(nil, json).render(A, 80)
+  local got = table.concat(ids(lines), ",")
+  assert(got == "1,3,4", got)
 end)
 
 H.done()

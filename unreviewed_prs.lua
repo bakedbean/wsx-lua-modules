@@ -22,9 +22,11 @@ local SOONEST = 10 -- seconds after a fetch before `r` fetches again
 local SHOWN = 50 -- pull requests listed
 local AUTHOR = 16 -- widest the author column gets
 
--- `review:none` matches PRs without any submitted review; requested
--- reviewers who haven't responded yet don't count as a review.
+-- `review:none` only means no approval or change request: a comment-only
+-- review still matches, so ROWS drops PRs that a person other than the
+-- author has reviewed.
 local SEARCH = "review:none draft:false sort:created-asc"
+local FETCHED = 100 -- search results asked for, before ROWS drops reviewed ones
 
 -- `gh pr list` can't say when a draft was marked ready, so search through
 -- GraphQL and take the last ReadyForReviewEvent. gh fills in `{owner}` and
@@ -36,6 +38,7 @@ query($q: String!, $n: Int!) {
       ... on PullRequest {
         number title createdAt changedFiles additions deletions
         author { login }
+        reviews(first: 50) { nodes { author { login __typename } } }
         timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
           nodes { ... on ReadyForReviewEvent { createdAt } }
         }
@@ -45,10 +48,14 @@ query($q: String!, $n: Int!) {
 }
 ]]
 -- The age counts from the last time the PR was marked ready, or from when it
--- was opened if it was never a draft.
+-- was opened if it was never a draft. Reviews by bots, or by the author
+-- replying in a review thread, don't count.
 local ROWS = [[
   .data.search.nodes
-  | map(select(.number) | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
+  | map(select(.number)
+      | select(.author.login as $me
+          | all(.reviews.nodes[]; .author.__typename != "User" or .author.login == $me))
+      | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
   | sort_by(.ready)
   | .[]
   | [.number, (.title | gsub("[\t\n\r]+"; " ")), ((.author.login // "ghost") | ltrimstr("app/")),
@@ -111,7 +118,7 @@ local function fetch()
   local ok, r = pcall(wsx.exec, {
     "gh", "api", "graphql",
     "-F", "q=repo:{owner}/{repo} is:pr is:open " .. SEARCH,
-    "-F", "n=" .. SHOWN,
+    "-F", "n=" .. FETCHED,
     "-f", "query=" .. QUERY,
     "--jq", ROWS,
   }, { timeout = 20 })
@@ -122,7 +129,7 @@ local function fetch()
   for line in r.stdout:gmatch("[^\n]+") do
     local num, title, author, age, files, adds, dels = line:match(
       "^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)\t(%d+)\t(%d+)$")
-    if num then
+    if num and #prs < SHOWN then
       prs[#prs + 1] = {
         num = num, title = title, author = author, age = tonumber(age), files = files,
         adds = adds, dels = dels,
