@@ -100,28 +100,64 @@ test("r_before_any_render_does_nothing", function()
   assert(gh.calls == 0)
 end)
 
+-- A GraphQL search node; each reviewer is { login, __typename, submittedAt? }.
+local function pr(num, author, reviewers, decision)
+  local reviews = {}
+  for _, r in ipairs(reviewers or {}) do
+    reviews[#reviews + 1] = ('{"author":{"login":"%s","__typename":"%s"},"submittedAt":"%s"}')
+      :format(r[1], r[2], r[3] or "2026-12-01T00:00:00Z")
+  end
+  return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
+    .. '"changedFiles":1,"additions":1,"deletions":0,"author":{"login":"%s"},'
+    .. '"reviewDecision":%s,"reviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
+    :format(num, num, num, author, decision and ('"' .. decision .. '"') or "null",
+      table.concat(reviews, ","))
+end
+
+local function response(unreviewed, reviewing)
+  return '{"data":{"viewer":{"login":"me"},"search":{"nodes":['
+    .. table.concat(unreviewed, ",") .. ']},"reviewing":{"nodes":['
+    .. table.concat(reviewing or {}, ",") .. ']}}}'
+end
+
 -- GitHub's `review:none` still returns PRs whose only reviews are comments.
 test("comment_reviews_from_others_drop_the_pr", function()
-  local function pr(num, author, reviewers)
-    local reviews = {}
-    for _, r in ipairs(reviewers) do
-      reviews[#reviews + 1] = ('{"author":{"login":"%s","__typename":"%s"}}'):format(r[1], r[2])
-    end
-    return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
-      .. '"changedFiles":1,"additions":1,"deletions":0,"author":{"login":"%s"},'
-      .. '"reviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
-      :format(num, num, num, author, table.concat(reviews, ","))
-  end
-  local json = '{"data":{"search":{"nodes":[' .. table.concat({
-    pr(1, "ann", {}),
+  local json = response({
+    pr(1, "ann"),
     pr(2, "ann", { { "bob", "User" } }),
     pr(3, "ann", { { "ann", "User" } }),
     pr(4, "ann", { { "copilot-pull-request-reviewer", "Bot" } }),
     "{}",
-  }, ",") .. ']}}}'
+  })
   local lines = setup(nil, json).render(A, 80)
   local got = table.concat(ids(lines), ",")
   assert(got == "1,3,4", got)
+  assert(not find(lines, "Reviewing"), "empty Reviewing section shown")
+end)
+
+test("reviewing_lists_my_unapproved_prs_above", function()
+  local json = response({ pr(1, "ann") }, {
+    pr(5, "bob", { { "me", "User" } }, "REVIEW_REQUIRED"),
+    pr(6, "bob", { { "me", "User" }, { "cat", "User" } }, "APPROVED"),
+    pr(7, "bob", { { "me", "User" } }, "CHANGES_REQUESTED"),
+  })
+  local lines = setup(nil, json).render(A, 80)
+  assert(table.concat(ids(lines), ",") == "5,7,1", table.concat(ids(lines), ","))
+  local mine = H.section(lines, "Reviewing (2)")
+  assert(#mine == 2, "Reviewing has " .. #mine .. " rows")
+  assert(find(lines, "Unreviewed (1)"), "no Unreviewed header")
+end)
+
+test("reviewing_ages_from_my_latest_review", function()
+  -- jq ages from the real clock, not H.now.
+  local real = os.time(os.date("*t"))
+  local function ago(h) return os.date("!%Y-%m-%dT%H:%M:%SZ", real - h * 3600) end
+  local json = response({}, {
+    pr(5, "bob", { { "me", "User", ago(120) }, { "me", "User", ago(3) }, { "cat", "User", ago(1) } }),
+  })
+  local lines = setup(nil, json).render(A, 80)
+  local row = find(lines, "#5")
+  assert(row and H.text(row):find("3h$"), row and H.text(row))
 end)
 
 H.done()
