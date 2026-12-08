@@ -7,6 +7,7 @@ local real_exec = wsx.exec
 local gh = { calls = 0 }
 wsx.exec = function(argv)
   gh.calls = gh.calls + 1
+  gh.argv = argv
   if gh.fail then return { code = 1, stdout = "", stderr = gh.fail, timed_out = false } end
   if gh.json then
     local filter
@@ -158,6 +159,22 @@ test("reviewing_ages_from_my_latest_review", function()
   local lines = setup(nil, json).render(A, 80)
   local row = find(lines, "#5")
   assert(row and H.text(row):find("3h$"), row and H.text(row))
+end)
+
+test("both_searches_leave_out_my_prs", function()
+  setup("").render(A, 80)
+  local q = {}
+  for i, a in ipairs(gh.argv) do
+    if a == "-F" then q[#q + 1] = gh.argv[i + 1] end
+  end
+  local searches = 0
+  for _, f in ipairs(q) do
+    if f:find("^q=") or f:find("^mine=") then
+      searches = searches + 1
+      assert(f:find(" -author:@me ", 1, true), f)
+    end
+  end
+  assert(searches == 2, searches .. " searches")
 end)
 
 H.done()

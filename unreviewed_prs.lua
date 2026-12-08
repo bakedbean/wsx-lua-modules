@@ -4,8 +4,8 @@
 -- if it never was a draft), longest first.
 -- Above them, under "Reviewing", the PRs you've reviewed that nobody has
 -- approved yet, aged from your latest review; the section is left out when
--- there are none. Drafts and your own PRs are left out. Tab to the module, pick one with j/k, and press
--- Enter to open the PR's workspace: the one whose branch the PR is from, or
+-- there are none. Drafts and your own PRs are left out of both sections.
+-- Tab to the module, pick one with j/k, and press Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
 -- `pr-<number>`, tagged "review", whose agent gets the PR's description and
 -- changed files as context and waits for your direction rather than starting
@@ -27,7 +27,7 @@ local AUTHOR = 16 -- widest the author column gets
 -- `review:none` only means no approval or change request: a comment-only
 -- review still matches, so ROWS drops PRs that a person other than the
 -- author has reviewed.
-local SEARCH = "review:none draft:false sort:created-asc"
+local SEARCH = "review:none -author:@me draft:false sort:created-asc"
 local FETCHED = 100 -- search results asked for, before ROWS drops reviewed ones
 -- PRs you've reviewed; ROWS drops approved ones.
 local MINE = "reviewed-by:@me -author:@me draft:false sort:updated-desc"
