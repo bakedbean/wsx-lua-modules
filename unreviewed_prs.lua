@@ -2,8 +2,10 @@
 -- number, title, author, changed-file count, lines added and removed and
 -- how long each has waited since it was marked ready for review (or opened,
 -- if it never was a draft), longest first.
--- Drafts are left out. Tab to the module, pick one with j/k, and press
--- Enter to open the PR's workspace: the one whose branch the PR is from, or
+-- Above them, under "Reviewing", the PRs you've reviewed that nobody has
+-- approved yet, aged from your latest review; the section is left out when
+-- there are none. Drafts and your own PRs are left out of both sections.
+-- Tab to the module, pick one with j/k, and press Enter to open the PR's workspace: the one whose branch the PR is from, or
 -- the `pr-<number>` one an earlier Enter created. With neither, Enter creates
 -- `pr-<number>`, tagged "review", whose agent gets the PR's description and
 -- changed files as context and waits for your direction rather than starting
@@ -19,41 +21,65 @@
 
 local EVERY = 60 -- seconds between fetches
 local SOONEST = 10 -- seconds after a fetch before `r` fetches again
-local SHOWN = 50 -- pull requests listed
+local SHOWN = 50 -- pull requests listed in each section
 local AUTHOR = 16 -- widest the author column gets
 
--- `review:none` matches PRs without any submitted review; requested
--- reviewers who haven't responded yet don't count as a review.
-local SEARCH = "review:none draft:false sort:created-asc"
+-- `review:none` only means no approval or change request: a comment-only
+-- review still matches, so ROWS drops PRs that a person other than the
+-- author has reviewed. Filtering after the search means 100 PRs that all
+-- had comment-only reviews would hide any unreviewed PR behind them.
+local SEARCH = "review:none -author:@me draft:false sort:created-asc"
+local FETCHED = 100 -- search results asked for, before ROWS drops reviewed ones
+-- PRs you've reviewed; ROWS drops those whose overall review status is approved.
+local MINE = "reviewed-by:@me -author:@me draft:false sort:updated-desc"
 
 -- `gh pr list` can't say when a draft was marked ready, so search through
 -- GraphQL and take the last ReadyForReviewEvent. gh fills in `{owner}` and
 -- `{repo}` from the current directory's repo.
 local QUERY = [[
-query($q: String!, $n: Int!) {
-  search(query: $q, type: ISSUE, first: $n) {
-    nodes {
-      ... on PullRequest {
-        number title createdAt changedFiles additions deletions
-        author { login }
-        timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
-          nodes { ... on ReadyForReviewEvent { createdAt } }
-        }
-      }
-    }
+query($q: String!, $mine: String!, $n: Int!) {
+  viewer { login }
+  search(query: $q, type: ISSUE, first: $n) { nodes { ...pr } }
+  reviewing: search(query: $mine, type: ISSUE, first: $n) { nodes { ...pr } }
+}
+fragment pr on PullRequest {
+  number title createdAt changedFiles additions deletions reviewDecision
+  author { login }
+  latestReviews(first: 100) { nodes { state submittedAt author { login __typename } } }
+  timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
+    nodes { ... on ReadyForReviewEvent { createdAt } }
   }
 }
 ]]
 -- The age counts from the last time the PR was marked ready, or from when it
--- was opened if it was never a draft.
+-- was opened if it was never a draft. Reviews by bots, or by the author
+-- replying in a review thread, don't count.
+-- Each row starts with its section: "reviewing" rows age from your latest
+-- review. `latestReviews` holds one review per person, so 100 assumes no
+-- PR has more than 100 reviewers.
+-- Pending reviews don't count; a deleted reviewer (null author) does.
 local ROWS = [[
-  .data.search.nodes
-  | map(select(.number) | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
-  | sort_by(.ready)
-  | .[]
-  | [.number, (.title | gsub("[\t\n\r]+"; " ")), ((.author.login // "ghost") | ltrimstr("app/")),
+  def row($kind):
+    [$kind, .number, (.title | gsub("[\t\n\r]+"; " ")),
+     ((.author.login // "ghost") | ltrimstr("app/")),
      ((now - (.ready | fromdateiso8601)) | floor), .changedFiles,
-     .additions, .deletions]
+     .additions, .deletions];
+  .data.viewer.login as $me
+  | ((.data.reviewing.nodes // [])
+      | map(select(.number and .reviewDecision != "APPROVED")
+          | .createdAt as $created
+          | .ready = ([.latestReviews.nodes[]
+              | select(.author.login == $me and .submittedAt) | .submittedAt]
+              | max // $created))
+      | sort_by(.ready) | .[] | row("reviewing")),
+    (.data.search.nodes
+      | map(select(.number)
+          | select(.author.login as $author
+              | all(.latestReviews.nodes[] | select(.state != "PENDING");
+                  (.author.__typename // "User") != "User"
+                    or ($author != null and .author.login == $author)))
+          | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
+      | sort_by(.ready) | .[] | row("unreviewed"))
   | @tsv
 ]]
 
@@ -75,8 +101,8 @@ local PROMPT = [[
   + "\n\nCheck it out with `gh pr checkout \(.number)`; `gh pr diff \(.number)` shows the diff."
 ]]
 
--- Repo path -> { at, fetched, prs, err }: `at` is the last attempt,
--- `fetched` when `prs` (and their ages) came in. Keyed by repo so the module can sit in
+-- Repo path -> { at, fetched, prs, reviewing, err }: `at` is the last attempt,
+-- `fetched` when `prs` and `reviewing` (and their ages) came in. Keyed by repo so the module can sit in
 -- several repos' bars without showing one repo's PRs in another's.
 local cache = {}
 
@@ -111,25 +137,27 @@ local function fetch()
   local ok, r = pcall(wsx.exec, {
     "gh", "api", "graphql",
     "-F", "q=repo:{owner}/{repo} is:pr is:open " .. SEARCH,
-    "-F", "n=" .. SHOWN,
+    "-F", "mine=repo:{owner}/{repo} is:pr is:open " .. MINE,
+    "-F", "n=" .. FETCHED,
     "-f", "query=" .. QUERY,
     "--jq", ROWS,
   }, { timeout = 20 })
   if not ok then return nil, "couldn't run gh (is it installed?)" end
   if r.timed_out then return nil, "gh didn't answer in time" end
   if r.code ~= 0 then return nil, (r.stderr:match("[^\n]+") or "gh failed") end
-  local prs = {}
+  local prs, reviewing = {}, {}
   for line in r.stdout:gmatch("[^\n]+") do
-    local num, title, author, age, files, adds, dels = line:match(
-      "^(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)\t(%d+)\t(%d+)$")
-    if num then
-      prs[#prs + 1] = {
+    local kind, num, title, author, age, files, adds, dels = line:match(
+      "^(%a+)\t(%d+)\t([^\t]*)\t([^\t]*)\t(%-?%d+)\t(%d+)\t(%d+)\t(%d+)$")
+    local list = kind == "reviewing" and reviewing or prs
+    if num and #list < SHOWN then
+      list[#list + 1] = {
         num = num, title = title, author = author, age = tonumber(age), files = files,
         adds = adds, dels = dels,
       }
     end
   end
-  return prs
+  return prs, nil, reviewing
 end
 
 local function len(text) return utf8.len(text) or #text end
@@ -166,7 +194,7 @@ end
 
 return {
   title = "UNREVIEWED PRS",
-  description = "Open pull requests with no review yet; Enter opens or starts a workspace",
+  description = "Open pull requests you're reviewing or nobody has reviewed; Enter opens or starts a workspace",
   scope = "both",
   interval = EVERY,
 
@@ -175,12 +203,13 @@ return {
     local c = cache[key]
     if not c or os.time() - c.at >= EVERY then
       local now = os.time()
-      local prs, err = fetch()
+      local prs, err, reviewing = fetch()
       -- On a failed fetch, keep showing the last list under the error.
       c = {
         at = now,
         fetched = prs and now or (c and c.fetched) or now,
         prs = prs or (c and c.prs) or {},
+        reviewing = reviewing or (c and c.reviewing) or {},
         err = err,
       }
       cache[key] = c
@@ -192,18 +221,23 @@ return {
     local since = os.time() - c.fetched
     -- Lay rows out as a table: every column is as wide as its widest cell,
     -- and the title takes what's left.
-    local rows = {}
+    -- Both sections share the column widths so they line up.
     local w = { num = 0, who = 0, files = 0, adds = 0, dels = 0, when = 0 }
-    for _, pr in ipairs(c.prs) do
-      local age = pr.age + since
-      local r = {
-        pr = pr, age = age, num = "#" .. pr.num, who = fit(pr.author, AUTHOR),
-        files = pr.files .. "f", adds = "+" .. pr.adds, dels = "−" .. pr.dels,
-        when = ago(age),
-      }
-      for k in pairs(w) do w[k] = math.max(w[k], len(r[k])) end
-      rows[#rows + 1] = r
+    local function rows_of(prs)
+      local rows = {}
+      for _, pr in ipairs(prs) do
+        local age = pr.age + since
+        local r = {
+          pr = pr, age = age, num = "#" .. pr.num, who = fit(pr.author, AUTHOR),
+          files = pr.files .. "f", adds = "+" .. pr.adds, dels = "−" .. pr.dels,
+          when = ago(age),
+        }
+        for k in pairs(w) do w[k] = math.max(w[k], len(r[k])) end
+        rows[#rows + 1] = r
+      end
+      return rows
     end
+    local mine, rows = rows_of(c.reviewing), rows_of(c.prs)
     -- { column, style, right-aligned }; the age's style varies by row.
     local cols = {
       { "who", "path" }, { "files", "dim", true }, { "adds", "ok", true },
@@ -222,15 +256,24 @@ return {
       table.remove(cols, 2)
     end
     local left = math.max(room(), 0)
-    for _, r in ipairs(rows) do
-      local line = { id = r.pr.num, { pad(r.num, w.num) .. " ", "code" },
-        pad(fit(r.pr.title, left), left) }
-      for _, col in ipairs(cols) do
-        local k = col[1]
-        line[#line + 1] = { "  " .. pad(r[k], w[k], col[3]), col[2] or age_style(r.age) }
+    local function add(list)
+      for _, r in ipairs(list) do
+        local line = { id = r.pr.num, { pad(r.num, w.num) .. " ", "code" },
+          pad(fit(r.pr.title, left), left) }
+        for _, col in ipairs(cols) do
+          local k = col[1]
+          line[#line + 1] = { "  " .. pad(r[k], w[k], col[3]), col[2] or age_style(r.age) }
+        end
+        lines[#lines + 1] = line
       end
-      lines[#lines + 1] = line
     end
+    if #mine > 0 then
+      lines[#lines + 1] = { { fit("Reviewing (" .. #mine .. ")", width), "header" } }
+      add(mine)
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = { { fit("Unreviewed (" .. #rows .. ")", width), "header" } }
+    end
+    add(rows)
     if #c.prs == 0 and not c.err then
       lines[#lines + 1] = { { fit("no unreviewed pull requests", width), "ok" } }
     end
@@ -255,8 +298,10 @@ return {
           -- Fall back to what the list knows.
           local pr
           local c = cache[ctx.repo and ctx.repo.path or ""]
-          for _, p in ipairs(c and c.prs or {}) do
-            if p.num == id then pr = p end
+          for _, list in ipairs({ c and c.prs or {}, c and c.reviewing or {} }) do
+            for _, p in ipairs(list) do
+              if p.num == id then pr = p end
+            end
           end
           prompt = "Context for GitHub pull request #" .. id
             .. (pr and (": " .. pr.title .. " (by " .. pr.author .. ")") or "")
