@@ -175,20 +175,17 @@ test("reviewing_ages_from_my_latest_review", function()
   assert(row and H.text(row):find("3h$"), row and H.text(row))
 end)
 
-test("both_searches_leave_out_my_prs", function()
+test("only_reviewing_leaves_out_my_prs", function()
   setup("").render(A, 80)
-  local q = {}
+  local f = {}
   for i, a in ipairs(gh.argv) do
-    if a == "-F" then q[#q + 1] = gh.argv[i + 1] end
-  end
-  local searches = 0
-  for _, f in ipairs(q) do
-    if f:find("^q=") or f:find("^mine=") then
-      searches = searches + 1
-      assert(f:find(" -author:@me ", 1, true), f)
+    if a == "-F" then
+      local k, v = gh.argv[i + 1]:match("^(%w+)=(.*)$")
+      if k then f[k] = v end
     end
   end
-  assert(searches == 2, searches .. " searches")
+  assert(f.mine and f.mine:find(" -author:@me ", 1, true), f.mine)
+  assert(f.q and not f.q:find("-author:@me", 1, true), f.q)
 end)
 
 H.done()
