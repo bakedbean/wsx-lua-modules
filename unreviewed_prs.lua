@@ -55,7 +55,8 @@ fragment pr on PullRequest {
 -- was opened if it was never a draft. Reviews by bots, or by the author
 -- replying in a review thread, don't count.
 -- Each row starts with its section: "reviewing" rows age from your latest
--- review. `latestReviews` holds one review per person, so 100 covers any PR.
+-- review. `latestReviews` holds one review per person, so 100 assumes no
+-- PR has more than 100 reviewers.
 -- Pending reviews don't count; a deleted reviewer (null author) does.
 local ROWS = [[
   def row($kind):
@@ -75,7 +76,8 @@ local ROWS = [[
       | map(select(.number)
           | select(.author.login as $author
               | all(.latestReviews.nodes[] | select(.state != "PENDING");
-                  (.author.__typename // "User") != "User" or .author.login == $author))
+                  (.author.__typename // "User") != "User"
+                    or ($author != null and .author.login == $author)))
           | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
       | sort_by(.ready) | .[] | row("unreviewed"))
   | @tsv

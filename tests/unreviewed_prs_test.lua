@@ -112,9 +112,9 @@ local function pr(num, author, reviewers, decision)
       :format(author, r[4] or "COMMENTED", at)
   end
   return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
-    .. '"changedFiles":1,"additions":1,"deletions":0,"author":{"login":"%s"},'
+    .. '"changedFiles":1,"additions":1,"deletions":0,"author":%s,'
     .. '"reviewDecision":%s,"latestReviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
-    :format(num, num, num, author, decision and ('"' .. decision .. '"') or "null",
+    :format(num, num, num, author and ('{"login":"%s"}'):format(author) or "null", decision and ('"' .. decision .. '"') or "null",
       table.concat(reviews, ","))
 end
 
@@ -133,6 +133,7 @@ test("comment_reviews_from_others_drop_the_pr", function()
     pr(4, "ann", { { "copilot-pull-request-reviewer", "Bot" } }),
     pr(5, "ann", { { "bob", "User", false, "PENDING" } }),
     pr(6, "ann", { { false } }),
+    pr(7, false, { { false } }),
     "{}",
   })
   local lines = setup(nil, json).render(A, 80)
