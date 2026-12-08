@@ -101,16 +101,19 @@ test("r_before_any_render_does_nothing", function()
   assert(gh.calls == 0)
 end)
 
--- A GraphQL search node; each reviewer is { login, __typename, submittedAt? }.
+-- A GraphQL search node; each reviewer is { login, __typename, submittedAt?, state? }.
+-- A login of false makes a deleted (null) author.
 local function pr(num, author, reviewers, decision)
   local reviews = {}
   for _, r in ipairs(reviewers or {}) do
-    reviews[#reviews + 1] = ('{"author":{"login":"%s","__typename":"%s"},"submittedAt":"%s"}')
-      :format(r[1], r[2], r[3] or "2026-12-01T00:00:00Z")
+    local author = r[1] and ('{"login":"%s","__typename":"%s"}'):format(r[1], r[2]) or "null"
+    local at = r[3] == false and "null" or ('"' .. (r[3] or "2026-12-01T00:00:00Z") .. '"')
+    reviews[#reviews + 1] = ('{"author":%s,"state":"%s","submittedAt":%s}')
+      :format(author, r[4] or "COMMENTED", at)
   end
   return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
     .. '"changedFiles":1,"additions":1,"deletions":0,"author":{"login":"%s"},'
-    .. '"reviewDecision":%s,"reviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
+    .. '"reviewDecision":%s,"latestReviews":{"nodes":[%s]},"timelineItems":{"nodes":[]}}')
     :format(num, num, num, author, decision and ('"' .. decision .. '"') or "null",
       table.concat(reviews, ","))
 end
@@ -128,11 +131,13 @@ test("comment_reviews_from_others_drop_the_pr", function()
     pr(2, "ann", { { "bob", "User" } }),
     pr(3, "ann", { { "ann", "User" } }),
     pr(4, "ann", { { "copilot-pull-request-reviewer", "Bot" } }),
+    pr(5, "ann", { { "bob", "User", false, "PENDING" } }),
+    pr(6, "ann", { { false } }),
     "{}",
   })
   local lines = setup(nil, json).render(A, 80)
   local got = table.concat(ids(lines), ",")
-  assert(got == "1,3,4", got)
+  assert(got == "1,3,4,5", got)
   assert(not find(lines, "Reviewing"), "empty Reviewing section shown")
 end)
 
@@ -147,6 +152,14 @@ test("reviewing_lists_my_unapproved_prs_above", function()
   local mine = H.section(lines, "Reviewing (2)")
   assert(#mine == 2, "Reviewing has " .. #mine .. " rows")
   assert(find(lines, "Unreviewed (1)"), "no Unreviewed header")
+end)
+
+-- e.g. when only a pending review of mine is listed.
+test("reviewing_without_my_review_falls_back_to_created", function()
+  local json = response({ pr(1, "ann") }, { pr(5, "bob", { { "me", "User", false, "PENDING" } }) })
+  local lines = setup(nil, json).render(A, 80)
+  assert(not find(lines, "Cannot index"), "jq failed")
+  assert(table.concat(ids(lines), ",") == "5,1", table.concat(ids(lines), ","))
 end)
 
 test("reviewing_ages_from_my_latest_review", function()

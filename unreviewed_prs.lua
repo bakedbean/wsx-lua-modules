@@ -26,10 +26,11 @@ local AUTHOR = 16 -- widest the author column gets
 
 -- `review:none` only means no approval or change request: a comment-only
 -- review still matches, so ROWS drops PRs that a person other than the
--- author has reviewed.
+-- author has reviewed. Filtering after the search means 100 PRs that all
+-- had comment-only reviews would hide any unreviewed PR behind them.
 local SEARCH = "review:none -author:@me draft:false sort:created-asc"
 local FETCHED = 100 -- search results asked for, before ROWS drops reviewed ones
--- PRs you've reviewed; ROWS drops approved ones.
+-- PRs you've reviewed; ROWS drops those whose overall review status is approved.
 local MINE = "reviewed-by:@me -author:@me draft:false sort:updated-desc"
 
 -- `gh pr list` can't say when a draft was marked ready, so search through
@@ -44,7 +45,7 @@ query($q: String!, $mine: String!, $n: Int!) {
 fragment pr on PullRequest {
   number title createdAt changedFiles additions deletions reviewDecision
   author { login }
-  reviews(first: 50) { nodes { author { login __typename } submittedAt } }
+  latestReviews(first: 100) { nodes { state submittedAt author { login __typename } } }
   timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
     nodes { ... on ReadyForReviewEvent { createdAt } }
   }
@@ -54,7 +55,8 @@ fragment pr on PullRequest {
 -- was opened if it was never a draft. Reviews by bots, or by the author
 -- replying in a review thread, don't count.
 -- Each row starts with its section: "reviewing" rows age from your latest
--- review.
+-- review. `latestReviews` holds one review per person, so 100 covers any PR.
+-- Pending reviews don't count; a deleted reviewer (null author) does.
 local ROWS = [[
   def row($kind):
     [$kind, .number, (.title | gsub("[\t\n\r]+"; " ")),
@@ -64,13 +66,16 @@ local ROWS = [[
   .data.viewer.login as $me
   | ((.data.reviewing.nodes // [])
       | map(select(.number and .reviewDecision != "APPROVED")
-          | .ready = ([.reviews.nodes[] | select(.author.login == $me) | .submittedAt]
-              | max // .createdAt))
+          | .createdAt as $created
+          | .ready = ([.latestReviews.nodes[]
+              | select(.author.login == $me and .submittedAt) | .submittedAt]
+              | max // $created))
       | sort_by(.ready) | .[] | row("reviewing")),
     (.data.search.nodes
       | map(select(.number)
           | select(.author.login as $author
-              | all(.reviews.nodes[]; .author.__typename != "User" or .author.login == $author))
+              | all(.latestReviews.nodes[] | select(.state != "PENDING");
+                  (.author.__typename // "User") != "User" or .author.login == $author))
           | .ready = (.timelineItems.nodes[0].createdAt // .createdAt))
       | sort_by(.ready) | .[] | row("unreviewed"))
   | @tsv
@@ -94,8 +99,8 @@ local PROMPT = [[
   + "\n\nCheck it out with `gh pr checkout \(.number)`; `gh pr diff \(.number)` shows the diff."
 ]]
 
--- Repo path -> { at, fetched, prs, err }: `at` is the last attempt,
--- `fetched` when `prs` (and their ages) came in. Keyed by repo so the module can sit in
+-- Repo path -> { at, fetched, prs, reviewing, err }: `at` is the last attempt,
+-- `fetched` when `prs` and `reviewing` (and their ages) came in. Keyed by repo so the module can sit in
 -- several repos' bars without showing one repo's PRs in another's.
 local cache = {}
 
