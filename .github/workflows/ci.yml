@@ -22,6 +22,7 @@ jobs:
         # date, and BSD differences there are what breaks for Mac users.
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Install Lua 5.4 and jq (Linux)
@@ -36,6 +37,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Install luacheck
