@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS too: the modules and test stubs shell out to sh, sed, tr and
+        # date, and BSD differences there are what breaks for Mac users.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Lua 5.4 and jq (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 jq
+      - name: Install Lua 5.4 and jq (macOS)
+        if: runner.os == 'macOS'
+        run: brew install lua@5.4 jq
+      - name: Run tests
+        run: sh tests/run.sh
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install luacheck
+        run: sudo apt-get update && sudo apt-get install -y lua-check
+      - name: luacheck (modules against the wsx sandbox, see .luacheckrc)
+        run: luacheck .
+      - name: shellcheck
+        run: shellcheck tests/run.sh tests/bin/*
