@@ -107,10 +107,17 @@ return {
 
 ## Tests
 
-`stripe` has tests that run its real `jq` filters against saved Stripe responses, with a fake `curl` on `PATH`. They need Lua 5.4 (what wsx embeds; `brew install lua@5.4`) and `jq`:
+`tests/run.sh` runs every `tests/*_test.lua`. `stripe`, `support_tickets`, `token_heatmap` and `unreviewed_prs` have tests that run their real `jq` filters and command lines against saved responses, with fake `curl`, `wsx` and `open` commands on `PATH`. `modules_test.lua` loads every module the way wsx does (only the sandbox's globals, its 0.5s load budget and 64 MiB memory limit) and checks the table it returns, and checks each module has a row in the table above. The tests need Lua 5.4 (what wsx embeds; `brew install lua@5.4`) and `jq`:
 
 ```sh
 sh tests/run.sh
+```
+
+CI also runs [luacheck](https://github.com/lunarmodules/luacheck), whose `.luacheckrc` limits modules to the globals wsx's sandbox provides, and [shellcheck](https://www.shellcheck.net) on the test scripts:
+
+```sh
+luacheck .
+shellcheck tests/run.sh tests/bin/*
 ```
 
 ## License
