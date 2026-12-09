@@ -106,10 +106,10 @@ end)
 local function pr(num, author, reviewers, decision)
   local reviews = {}
   for _, r in ipairs(reviewers or {}) do
-    local author = r[1] and ('{"login":"%s","__typename":"%s"}'):format(r[1], r[2]) or "null"
+    local reviewer = r[1] and ('{"login":"%s","__typename":"%s"}'):format(r[1], r[2]) or "null"
     local at = r[3] == false and "null" or ('"' .. (r[3] or "2026-12-01T00:00:00Z") .. '"')
     reviews[#reviews + 1] = ('{"author":%s,"state":"%s","submittedAt":%s}')
-      :format(author, r[4] or "COMMENTED", at)
+      :format(reviewer, r[4] or "COMMENTED", at)
   end
   return ('{"number":%d,"title":"PR %d","createdAt":"2026-12-0%dT00:00:00Z",'
     .. '"changedFiles":1,"additions":1,"deletions":0,"author":%s,'

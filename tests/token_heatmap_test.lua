@@ -1,5 +1,5 @@
 local H = dofile("tests/harness.lua")
-local test, find, texts = H.test, H.find, H.texts
+local test, texts = H.test, H.texts
 
 -- ccusage is stubbed here rather than on PATH: each test sets its days.
 local cc = { calls = 0, argv = {} }

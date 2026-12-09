@@ -343,7 +343,7 @@ local function auto_create(list)
     if a and a.state == "entered" and not auto_present[slug] and now - a.at > ENTER_GRACE then
       a = nil -- the dashboard's create didn't happen: start it here
     end
-    if a and (a.state == "creating" or a.state == "failed") then
+    if a and (a.state == "creating" or a.state == "failed") then -- luacheck: ignore 542
       -- keep it
     elseif done[c.id] then
       local name = done[c.id]
