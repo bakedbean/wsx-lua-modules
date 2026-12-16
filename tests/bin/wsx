@@ -4,7 +4,8 @@
 # (TSV rows) and the workspaces created so far, or fails when the repo is
 # $WSX_UNKNOWN_REPO. `workspace create` fails when $WSX_CREATE_FAIL is set,
 # and warns that the prompt wasn't queued when $WSX_PROMPT_FAIL is; `tag`
-# fails when $WSX_TAG_FAIL is. $WSX_CREATE_SLEEP slows create down.
+# fails when $WSX_TAG_FAIL is. $WSX_CREATE_SLEEP slows create down. `agent
+# send` saves its stdin to $WSX_SENT, or fails when $WSX_SEND_FAIL is set.
 printf '%s|cwd=%s|id=%s\n' "$(printf %s "$*" | tr '\n' ' ')" "$PWD" "${WSX_WORKSPACE_ID:-}" >> "$WSX_CALLS"
 made="$WSX_CALLS.created"
 case "$1 $2" in
@@ -22,6 +23,10 @@ case "$1 $2" in
     exit 0 ;;
   "workspace tag")
     [ -n "$WSX_TAG_FAIL" ] && { echo "error: $WSX_TAG_FAIL" >&2; exit 1; }
+    exit 0 ;;
+  "agent send")
+    if [ -n "$WSX_SEND_FAIL" ]; then echo "error: $WSX_SEND_FAIL" >&2; exit 1; fi
+    cat > "$WSX_SENT"
     exit 0 ;;
   *) exit 0 ;;
 esac
