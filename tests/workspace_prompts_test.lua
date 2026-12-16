@@ -74,6 +74,70 @@ test("a_prompt_edited_after_render_is_not_sent", function()
   assert(read(H.env.WSX_CALLS) == "", "sent something")
 end)
 
+-- These two had the same id when ids were a 32-bit hash of the text.
+test("similar_prompts_are_never_confused", function()
+  local mod, path = setup("check Ab\ncheck BA\n")
+  local lines = mod.render(CTX, 80)
+  assert(#lines == 2 and lines[1].id ~= lines[2].id, #lines .. " rows")
+  local f = assert(io.open(path, "w")); f:write("check BA\n"); f:close()
+  local ok = pcall(mod.actions.enter.run, CTX, lines[1].id)
+  assert(not ok and read(H.env.WSX_CALLS) == "", "sent the other prompt")
+  assert(mod.render(CTX, 80)[1].id == lines[2].id, "id changed when the list did")
+end)
+
+test("long_prompts_get_short_ids", function()
+  local mod = setup(("x"):rep(5000) .. "\n")
+  assert(#mod.render(CTX, 80)[1].id <= 1024)
+end)
+
+test("an_unreadable_file_says_why", function()
+  local mod = setup("refresh\n")
+  local id = mod.render(CTX, 80)[1].id
+  local real = wsx.read_file
+  wsx.read_file = function() return nil, "Permission denied" end
+  local lines = mod.render(CTX, 80)
+  local ok, e = pcall(mod.actions.enter.run, CTX, id)
+  wsx.read_file = real
+  assert(find(lines, "Permission denied"))
+  assert(not ok and tostring(e):find("Permission denied", 1, true), tostring(e))
+end)
+
+-- Reads the command's output to EOF, as wsx does: an editor still holding the
+-- pipes would keep this waiting (and wsx would kill it).
+test("edit_on_linux_leaves_the_editor_running", function()
+  local mod, path = setup("refresh\n")
+  local bin = H.env.XDG_CONFIG_HOME .. "/bin"
+  local log = os.tmpname()
+  assert(os.execute(("mkdir -p '%s'"):format(bin)))
+  for name, body in pairs({ uname = "echo Linux", ["xdg-open"] = ('echo "open $1" >>%s; sleep 2; echo closed >>%s'):format(log, log) }) do
+    local f = assert(io.open(bin .. "/" .. name, "w")); f:write("#!/bin/sh\n" .. body .. "\n"); f:close()
+    assert(os.execute(("chmod +x '%s/%s'"):format(bin, name)))
+  end
+  local real = wsx.exec
+  wsx.exec = function(argv)
+    local parts = { ("PATH='%s':\"$PATH\""):format(bin) }
+    for _, a in ipairs(argv) do parts[#parts + 1] = "'" .. a:gsub("'", "'\\''") .. "'" end
+    local p = assert(io.popen("{ " .. table.concat(parts, " ") .. "; } 2>&1"))
+    local out = p:read("a")
+    local _, _, code = p:close()
+    return { code = code or 0, stdout = "", stderr = out, timed_out = false }
+  end
+  local ok, e = pcall(mod.actions.e.run, CTX, "x")
+  wsx.exec = real
+  assert(ok, e)
+  assert(not read(log):find("closed"), "waited for the editor to close")
+  os.execute("sleep 3")
+  assert(read(log) == "open " .. path .. "\nclosed\n", read(log))
+end)
+
+test("a_failed_edit_is_reported", function()
+  setup()
+  H.env.XDG_CONFIG_HOME = "/dev/null"
+  local mod = H.load("workspace_prompts.lua")
+  local ok, e = pcall(mod.actions.e.run, CTX, "edit")
+  assert(not ok and tostring(e):find("/dev/null", 1, true), tostring(e))
+end)
+
 test("no_prompts_offers_edit_which_creates_the_file", function()
   local mod, path = setup()
   local lines = mod.render(CTX, 80)
@@ -81,6 +145,11 @@ test("no_prompts_offers_edit_which_creates_the_file", function()
   mod.actions.e.run(CTX, lines[1].id)
   assert(read(path):find("^# Prompts"), read(path))
   local opened = H.opened()
+  for _ = 1, 20 do -- on Linux the opener runs in the background
+    if #opened > 0 then break end
+    os.execute("sleep 0.1")
+    opened = H.opened()
+  end
   assert(opened[#opened] == path, table.concat(opened, " "))
   assert(find(mod.render(CTX, 80), "no prompts yet"), "template shows as prompts")
 end)

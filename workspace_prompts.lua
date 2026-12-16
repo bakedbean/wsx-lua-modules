@@ -37,11 +37,15 @@ local TEMPLATE = [[
 ]]
 
 -- Creates the file with the template ($2) if it's missing, then opens it.
+-- xdg-open can stay running until the editor closes, and wsx kills whatever
+-- still runs or holds the output pipes at exec's timeout, so it's detached.
 local OPEN = [[
 umask 077
 mkdir -p "${1%/*}" || exit 1
 [ -e "$1" ] || printf %s "$2" > "$1" || exit 1
-if [ "$(uname)" = Darwin ]; then open -t "$1"; else xdg-open "$1"; fi
+if [ "$(uname)" = Darwin ]; then open -t "$1"; exit; fi
+command -v xdg-open >/dev/null || { echo "no xdg-open; edit $1 by hand" >&2; exit 1; }
+xdg-open "$1" </dev/null >/dev/null 2>&1 &
 ]]
 
 -- On stdin, so a prompt that looks like an option is still sent as text.
@@ -54,12 +58,19 @@ local function file_for(ctx)
   return ROOT .. repo .. "/" .. dir
 end
 
--- Ids come from the prompt's text, so editing the file can't make Enter send
--- a different prompt from the one selected.
+-- An id stands for one exact prompt text, so editing the file can't make Enter
+-- send a different prompt from the one selected. The load time keeps an id from
+-- before this module was reloaded from matching a new one. (The text itself
+-- can't be the id: wsx caps ids at 1,024 bytes.)
+local LOADED = os.time()
+local ids, issued = {}, 0
+
 local function id_for(prompt)
-  local h = 5381
-  for i = 1, #prompt do h = (h * 33 + prompt:byte(i)) % 4294967296 end
-  return ("p%08x"):format(h)
+  if not ids[prompt] then
+    issued = issued + 1
+    ids[prompt] = ("p%d-%d"):format(LOADED, issued)
+  end
+  return ids[prompt]
 end
 
 -- The file's prompts as { id, label, prompt }, or nil and why it can't be read.
@@ -154,8 +165,10 @@ return {
       run = function(ctx, id)
         if id == EDIT then return edit(ctx) end
         local path = file_for(ctx)
+        local list, err = load_prompts(path)
+        if not list then error(err, 0) end
         local chosen
-        for _, p in ipairs(load_prompts(path) or {}) do
+        for _, p in ipairs(list) do
           if p.id == id then chosen = p end
         end
         if not chosen then error("that prompt is no longer in the file", 0) end
