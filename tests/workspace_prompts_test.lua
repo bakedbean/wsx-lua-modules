@@ -135,7 +135,8 @@ test("a_failed_edit_is_reported", function()
   H.env.XDG_CONFIG_HOME = "/dev/null"
   local mod = H.load("workspace_prompts.lua")
   local ok, e = pcall(mod.actions.e.run, CTX, "edit")
-  assert(not ok and tostring(e):find("/dev/null", 1, true), tostring(e))
+  assert(not ok and tostring(e):find("open /dev/null/wsx/prompts/my repo/merry-birch: ", 1, true), tostring(e))
+  assert(tostring(e):lower():find("not a directory", 1, true), tostring(e))
 end)
 
 test("no_prompts_offers_edit_which_creates_the_file", function()

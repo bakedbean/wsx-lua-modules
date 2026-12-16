@@ -44,7 +44,7 @@ umask 077
 mkdir -p "${1%/*}" || exit 1
 [ -e "$1" ] || printf %s "$2" > "$1" || exit 1
 if [ "$(uname)" = Darwin ]; then open -t "$1"; exit; fi
-command -v xdg-open >/dev/null || { echo "no xdg-open; edit $1 by hand" >&2; exit 1; }
+command -v xdg-open >/dev/null || { echo "xdg-open not found" >&2; exit 1; }
 xdg-open "$1" </dev/null >/dev/null 2>&1 &
 ]]
 
@@ -123,7 +123,7 @@ end
 
 local function edit(ctx)
   local r = wsx.exec({ "sh", "-c", OPEN, "sh", file_for(ctx), TEMPLATE }, { timeout = 10 })
-  if r.code ~= 0 or r.timed_out then error(first_line(r, "couldn't open " .. file_for(ctx)), 0) end
+  if r.code ~= 0 or r.timed_out then error("couldn't open " .. file_for(ctx) .. ": " .. first_line(r, "no reason given"), 0) end
 end
 
 return {
