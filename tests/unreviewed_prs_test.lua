@@ -175,8 +175,7 @@ test("reviewing_ages_from_my_latest_review", function()
   assert(row and H.text(row):find("3h$"), row and H.text(row))
 end)
 
-test("only_reviewing_leaves_out_my_prs", function()
-  setup("").render(A, 80)
+local function fields()
   local f = {}
   for i, a in ipairs(gh.argv) do
     if a == "-F" then
@@ -184,8 +183,22 @@ test("only_reviewing_leaves_out_my_prs", function()
       if k then f[k] = v end
     end
   end
+  return f
+end
+
+test("only_reviewing_leaves_out_my_prs", function()
+  setup("").render(A, 80)
+  local f = fields()
   assert(f.mine and f.mine:find(" -author:@me ", 1, true), f.mine)
   assert(f.q and not f.q:find("-author:@me", 1, true), f.q)
+end)
+
+-- A reviewer labels a PR "under review" before leaving any review.
+test("only_unreviewed_leaves_out_skipped_labels", function()
+  setup("").render(A, 80)
+  local f = fields()
+  assert(f.q and f.q:find(' -label:"under review"', 1, true), f.q)
+  assert(f.mine and not f.mine:find("-label:", 1, true), f.mine)
 end)
 
 H.done()
