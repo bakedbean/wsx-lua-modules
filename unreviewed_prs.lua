@@ -2,9 +2,10 @@
 -- number, title, author, changed-file count, lines added and removed and
 -- how long each has waited since it was marked ready for review (or opened,
 -- if it never was a draft), longest first.
--- Above them, under "Reviewing", the PRs you've reviewed that nobody has
--- approved yet, aged from your latest review; the section is left out when
--- there are none. Drafts are left out of both sections and your own PRs
+-- Above them, under "Reviewing", the PRs you've reviewed or labelled "under
+-- review" yourself that nobody has approved yet, aged from your latest
+-- review, or from the label without one; the section is left out when there
+-- are none. Drafts are left out of both sections and your own PRs
 -- out of Reviewing. PRs labelled "under review" are left out of Unreviewed
 -- (edit SKIP_LABELS below to change the labels).
 -- Tab to the module, pick one with j/k, and press Enter to open the PR's workspace: the one whose branch the PR is from, or
@@ -32,23 +33,30 @@ local AUTHOR = 16 -- widest the author column gets
 -- had comment-only reviews would hide any unreviewed PR behind them.
 local SEARCH = "review:none draft:false sort:created-asc"
 -- Unreviewed leaves out PRs with any of these labels (case doesn't matter):
--- some reviewers mark a PR before leaving a review. Reviewing keeps them.
+-- some reviewers mark a PR before leaving a review. Reviewing keeps them,
+-- and adds the ones where you put the label on.
 local SKIP_LABELS = { "under review" }
-for _, label in ipairs(SKIP_LABELS) do
+local QUOTED = {}
+for i, label in ipairs(SKIP_LABELS) do
   SEARCH = SEARCH .. ' -label:"' .. label .. '"'
+  QUOTED[i] = '"' .. label .. '"'
 end
 local FETCHED = 100 -- search results asked for, before ROWS drops reviewed ones
 -- PRs you've reviewed; ROWS drops those whose overall review status is approved.
 local MINE = "reviewed-by:@me -author:@me draft:false sort:updated-desc"
+-- PRs with any of SKIP_LABELS; search can't say who added a label, so ROWS
+-- keeps only the ones you labelled.
+local LABELLED = "-author:@me draft:false sort:updated-desc label:" .. table.concat(QUOTED, ",")
 
 -- `gh pr list` can't say when a draft was marked ready, so search through
 -- GraphQL and take the last ReadyForReviewEvent. gh fills in `{owner}` and
 -- `{repo}` from the current directory's repo.
 local QUERY = [[
-query($q: String!, $mine: String!, $n: Int!) {
+query($q: String!, $mine: String!, $labelled: String!, $n: Int!) {
   viewer { login }
   search(query: $q, type: ISSUE, first: $n) { nodes { ...pr } }
   reviewing: search(query: $mine, type: ISSUE, first: $n) { nodes { ...pr } }
+  labelled: search(query: $labelled, type: ISSUE, first: $n) { nodes { ...pr ...labels } }
 }
 fragment pr on PullRequest {
   number title createdAt changedFiles additions deletions reviewDecision
@@ -58,24 +66,41 @@ fragment pr on PullRequest {
     nodes { ... on ReadyForReviewEvent { createdAt } }
   }
 }
+fragment labels on PullRequest {
+  labels(first: 100) { nodes { name } }
+  labelEvents: timelineItems(itemTypes: [LABELED_EVENT], last: 100) {
+    nodes { ... on LabeledEvent { createdAt actor { login } label { name } } }
+  }
+}
 ]]
 -- The age counts from the last time the PR was marked ready, or from when it
 -- was opened if it was never a draft. Reviews by bots, or by the author
 -- replying in a review thread, don't count.
 -- Each row starts with its section: "reviewing" rows age from your latest
--- review. `latestReviews` holds one review per person, so 100 assumes no
+-- review, or from when you added the label. Whoever added a label last is
+-- the one reviewing. `latestReviews` holds one review per person, so 100 assumes no
 -- PR has more than 100 reviewers.
 -- Pending reviews don't count; a deleted reviewer (null author) does.
-local ROWS = [[
+local ROWS = "([" .. table.concat(QUOTED, ",") .. "] | map(ascii_downcase)) as $skip |" .. [[
+
   def row($kind):
     [$kind, .number, (.title | gsub("[\t\n\r]+"; " ")),
      ((.author.login // "ghost") | ltrimstr("app/")),
      ((now - (.ready | fromdateiso8601)) | floor), .changedFiles,
      .additions, .deletions];
+  # When $me added a skipped label that's still on, if nobody re-added it since.
+  def marked($me):
+    [.labels.nodes[].name | ascii_downcase] as $on
+    | [.labelEvents.nodes[] | .name = (.label.name | ascii_downcase)
+        | select(.name | IN($skip[])) | select(.name | IN($on[]))]
+    | group_by(.name) | map(max_by(.createdAt) | select(.actor.login == $me) | .createdAt)
+    | max;
   .data.viewer.login as $me
-  | ((.data.reviewing.nodes // [])
-      | map(select(.number and .reviewDecision != "APPROVED")
-          | .createdAt as $created
+  | ([(.data.labelled.nodes // [])[] | select(.number) | .marked = marked($me) | select(.marked)]
+      + (.data.reviewing.nodes // [])
+      | map(select(.number and .reviewDecision != "APPROVED"))
+      | unique_by(.number)
+      | map((.marked // .createdAt) as $created
           | .ready = ([.latestReviews.nodes[]
               | select(.author.login == $me and .submittedAt) | .submittedAt]
               | max // $created))
@@ -146,6 +171,7 @@ local function fetch()
     "gh", "api", "graphql",
     "-F", "q=repo:{owner}/{repo} is:pr is:open " .. SEARCH,
     "-F", "mine=repo:{owner}/{repo} is:pr is:open " .. MINE,
+    "-F", "labelled=repo:{owner}/{repo} is:pr is:open " .. LABELLED,
     "-F", "n=" .. FETCHED,
     "-f", "query=" .. QUERY,
     "--jq", ROWS,

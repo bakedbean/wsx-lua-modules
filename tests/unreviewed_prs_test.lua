@@ -118,10 +118,23 @@ local function pr(num, author, reviewers, decision)
       table.concat(reviews, ","))
 end
 
-local function response(unreviewed, reviewing)
+-- `node` with labels on it now and { label, actor, createdAt? } add events, oldest first.
+local function labelled(node, on, events)
+  local names, adds = {}, {}
+  for _, name in ipairs(on) do names[#names + 1] = ('{"name":"%s"}'):format(name) end
+  for _, e in ipairs(events) do
+    adds[#adds + 1] = ('{"createdAt":"%s","actor":%s,"label":{"name":"%s"}}')
+      :format(e[3] or "2026-12-02T00:00:00Z", e[2] and ('{"login":"%s"}'):format(e[2]) or "null", e[1])
+  end
+  return node:sub(1, -2) .. ',"labels":{"nodes":[' .. table.concat(names, ",")
+    .. ']},"labelEvents":{"nodes":[' .. table.concat(adds, ",") .. "]}}"
+end
+
+local function response(unreviewed, reviewing, marked)
   return '{"data":{"viewer":{"login":"me"},"search":{"nodes":['
     .. table.concat(unreviewed, ",") .. ']},"reviewing":{"nodes":['
-    .. table.concat(reviewing or {}, ",") .. ']}}}'
+    .. table.concat(reviewing or {}, ",") .. ']},"labelled":{"nodes":['
+    .. table.concat(marked or {}, ",") .. ']}}}'
 end
 
 -- GitHub's `review:none` still returns PRs whose only reviews are comments.
@@ -175,6 +188,41 @@ test("reviewing_ages_from_my_latest_review", function()
   assert(row and H.text(row):find("3h$"), row and H.text(row))
 end)
 
+test("reviewing_lists_prs_i_labelled", function()
+  local on = { "Under Review" }
+  local json = response({}, {}, {
+    labelled(pr(1, "ann"), on, { { "Under Review", "me" } }),
+    labelled(pr(2, "ann"), on, { { "Under Review", "bob" } }),
+    -- Whoever added it last is the one reviewing.
+    labelled(pr(3, "ann"), on, { { "Under Review", "me" }, { "Under Review", "bob" } }),
+    labelled(pr(4, "ann"), on, { { "Under Review", "bob" }, { "Under Review", "me" } }),
+    labelled(pr(5, "ann"), on, { { "Under Review", "bob" }, { "bug", "me" } }),
+    labelled(pr(6, "ann"), on, { { "Under Review", false } }),
+    labelled(pr(7, "ann", nil, "APPROVED"), on, { { "Under Review", "me" } }),
+    labelled(pr(8, "ann"), { "bug" }, { { "Under Review", "me" } }),
+    "{}",
+  })
+  local lines = setup(nil, json).render(A, 80)
+  local got = table.concat(ids(lines), ",")
+  assert(got == "1,4", got)
+  assert(find(lines, "Reviewing (2)"), "no Reviewing header")
+end)
+
+test("reviewing_lists_a_pr_i_labelled_and_reviewed_once", function()
+  local real = os.time(os.date("*t"))
+  local function ago(h) return os.date("!%Y-%m-%dT%H:%M:%SZ", real - h * 3600) end
+  local both = pr(5, "bob", { { "me", "User", ago(3) } })
+  local json = response({}, { both }, {
+    labelled(both, { "under review" }, { { "under review", "me", ago(9) } }),
+    labelled(pr(6, "bob"), { "under review" }, { { "under review", "me", ago(5) } }),
+  })
+  local lines = setup(nil, json).render(A, 80)
+  assert(table.concat(ids(lines), ",") == "6,5", table.concat(ids(lines), ","))
+  local reviewed, marked = find(lines, "#5"), find(lines, "#6")
+  assert(H.text(reviewed):find("3h$"), "not aged from my review: " .. H.text(reviewed))
+  assert(H.text(marked):find("5h$"), "not aged from my label: " .. H.text(marked))
+end)
+
 local function fields()
   local f = {}
   for i, a in ipairs(gh.argv) do
@@ -199,6 +247,8 @@ test("only_unreviewed_leaves_out_skipped_labels", function()
   local f = fields()
   assert(f.q and f.q:find(' -label:"under review"', 1, true), f.q)
   assert(f.mine and not f.mine:find("-label:", 1, true), f.mine)
+  assert(f.labelled and f.labelled:find(' label:"under review"', 1, true), f.labelled)
+  assert(f.labelled:find(" -author:@me ", 1, true), f.labelled)
 end)
 
 H.done()
