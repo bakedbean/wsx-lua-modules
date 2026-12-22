@@ -1,22 +1,23 @@
--- Prompts saved for one workspace, such as "refresh the report": pick one and
--- press Enter to send it to the workspace's primary agent. wsx's pinned
--- commands do this for every workspace, or every workspace in a repo; this
--- list belongs to the selected workspace alone.
+-- Prompts saved for one workspace, such as "refresh the report", followed by
+-- those saved for every workspace in its repo: pick one and press Enter to send
+-- it to the selected workspace's primary agent.
 --
 -- Tab to the module, pick a prompt with j/k and press Enter to send it. `e`
--- opens the workspace's prompt file in your text editor, creating it first if
--- there is none. Edits show up within a few seconds.
+-- opens the workspace's prompt file in your text editor and `E` the repo's,
+-- creating it first if there is none. Edits show up within a few seconds. A
+-- prompt in both files is listed once, as the workspace's.
 --
--- The file has one prompt per line. `Label = prompt` (with a space on each
+-- Each file has one prompt per line. `Label = prompt` (with a space on each
 -- side of the =) shows a label; a line without one is shown as it is. Blank
 -- lines and lines starting with "# " are skipped:
 --   Refresh = Refresh the report and summarize what changed since last time
 --   check the report for broken links
 --
 -- Files are kept outside the worktree, so git never sees them, in
--- $XDG_CONFIG_HOME/wsx/prompts/<repo>/<worktree directory> (~/.config by
--- default). The worktree directory keeps its name when a workspace is renamed,
--- so its prompts stay with it, but may then differ from the workspace's name.
+-- $XDG_CONFIG_HOME/wsx/prompts/<repo>/<worktree directory> and
+-- $XDG_CONFIG_HOME/wsx/repo-prompts/<repo> (~/.config by default). The
+-- worktree directory keeps its name when a workspace is renamed, so its
+-- prompts stay with it, but may then differ from the workspace's name.
 --
 -- Prompts go through `wsx agent send`, so the agent sees a "[message #12]"
 -- line above the text. Plain prompts read fine that way, but a slash command
@@ -27,13 +28,20 @@
 -- "workspace_prompts" to a container in a workspace's bar.
 
 local AGAIN = 5 -- seconds before the same prompt can be sent again
-local EDIT = "edit" -- id of the line shown when there are no prompts
+local EDIT = "edit" -- id of a line that opens the workspace's file
+local EDIT_REPO = "edit-repo" -- and of one that opens the repo's
 
-local ROOT = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/wsx/prompts/"
+local ROOT = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/wsx/"
 
 local TEMPLATE = [[
 # Prompts for this workspace, one per line. An optional label goes first:
 # Refresh = Refresh the report and summarize what changed
+]]
+
+local REPO_TEMPLATE = [[
+# Prompts for every workspace in this repo, one per line. An optional label
+# goes first:
+# Review = Review the diff against main and list any problems
 ]]
 
 -- Creates the file with the template ($2) if it's missing, then opens it.
@@ -53,9 +61,10 @@ local SEND = [[printf %s "$2" | wsx agent send --workspace "$1" primary -]]
 
 local sent = {} -- when each prompt was last sent, by file and id
 
-local function file_for(ctx)
+-- The workspace's prompt file and its repo's.
+local function files_for(ctx)
   local repo, dir = ctx.workspace.path:match("([^/]+)/([^/]+)/*$")
-  return ROOT .. repo .. "/" .. dir
+  return ROOT .. "prompts/" .. repo .. "/" .. dir, ROOT .. "repo-prompts/" .. repo
 end
 
 -- An id stands for one exact prompt text, so editing the file can't make Enter
@@ -97,6 +106,21 @@ local function load_prompts(path)
   return list
 end
 
+-- The workspace's prompts and the repo's others, each nil with an error when
+-- its file can't be read: own, own_err, shared, shared_err.
+local function load_both(ctx)
+  local path, repo_path = files_for(ctx)
+  local own, own_err = load_prompts(path)
+  local all, shared_err = load_prompts(repo_path)
+  if not all then return own, own_err, nil, shared_err end
+  local mine, shared = {}, {}
+  for _, p in ipairs(own or {}) do mine[p.id] = true end
+  for _, p in ipairs(all) do
+    if not mine[p.id] then shared[#shared + 1] = p end
+  end
+  return own, own_err, shared
+end
+
 local function len(text) return utf8.len(text) or #text end
 
 -- Cut `spans` to `width` columns, ending in "…" when something was dropped.
@@ -121,41 +145,58 @@ local function first_line(r, fallback)
   return r.stderr:match("[^\n]+") or fallback
 end
 
+local function open(path, template)
+  local r = wsx.exec({ "sh", "-c", OPEN, "sh", path, template }, { timeout = 10 })
+  if r.code ~= 0 or r.timed_out then error("couldn't open " .. path .. ": " .. first_line(r, "no reason given"), 0) end
+end
+
 local function edit(ctx)
-  local r = wsx.exec({ "sh", "-c", OPEN, "sh", file_for(ctx), TEMPLATE }, { timeout = 10 })
-  if r.code ~= 0 or r.timed_out then error("couldn't open " .. file_for(ctx) .. ": " .. first_line(r, "no reason given"), 0) end
+  local path = files_for(ctx)
+  open(path, TEMPLATE)
+end
+
+local function edit_repo(ctx)
+  local _, path = files_for(ctx)
+  open(path, REPO_TEMPLATE)
+end
+
+-- When a prompt was sent is kept per workspace, for the repo's prompts too.
+local function sent_key(ctx, id)
+  local path = files_for(ctx)
+  return path .. "\n" .. id
 end
 
 return {
   title = "PROMPTS",
-  description = "Prompts saved for this workspace, sent to its agent with Enter",
+  description = "Prompts saved for this workspace or its repo, sent to its agent with Enter",
   interval = 3,
 
   render = function(ctx, width)
-    local path = file_for(ctx)
-    local list, err = load_prompts(path)
-    if not list then
-      local line = clip({ { err, "err" } }, width)
-      line.id = EDIT
-      return { line }
-    end
-    if #list == 0 then
-      local line = clip({ { "no prompts yet; e adds some", "dim" } }, width)
-      line.id = EDIT
-      return { line }
-    end
+    local own, own_err, shared, shared_err = load_both(ctx)
     local lines = {}
-    for _, p in ipairs(list) do
-      local spans = {}
-      local at = sent[path .. "\n" .. p.id]
-      -- First, so a long prompt doesn't push it off the row.
-      if at then spans[1] = { "✓ " .. os.date("%b %d %H:%M", at) .. "  ", "ok" } end
-      if p.label then spans[#spans + 1] = { p.label .. "  ", "code" } end
-      spans[#spans + 1] = { p.prompt, p.label and "dim" or "" }
+    local function add(spans, id)
       local line = clip(spans, width)
-      line.id = p.id
+      line.id = id
       lines[#lines + 1] = line
     end
+    local function add_prompts(list)
+      for _, p in ipairs(list) do
+        local spans = {}
+        local at = sent[sent_key(ctx, p.id)]
+        -- First, so a long prompt doesn't push it off the row.
+        if at then spans[1] = { "✓ " .. os.date("%b %d %H:%M", at) .. "  ", "ok" } end
+        if p.label then spans[#spans + 1] = { p.label .. "  ", "code" } end
+        spans[#spans + 1] = { p.prompt, p.label and "dim" or "" }
+        add(spans, p.id)
+      end
+    end
+
+    if own then add_prompts(own) else add({ { own_err, "err" } }, EDIT) end
+    if shared_err or #shared > 0 then
+      add({ { "every workspace in " .. ctx.repo.name, "header" } })
+      if shared then add_prompts(shared) else add({ { shared_err, "err" } }, EDIT_REPO) end
+    end
+    if #lines == 0 then add({ { "no prompts yet; e adds some, E for the whole repo", "dim" } }, EDIT) end
     return lines
   end,
 
@@ -164,15 +205,16 @@ return {
       label = "send",
       run = function(ctx, id)
         if id == EDIT then return edit(ctx) end
-        local path = file_for(ctx)
-        local list, err = load_prompts(path)
-        if not list then error(err, 0) end
+        if id == EDIT_REPO then return edit_repo(ctx) end
+        local own, own_err, shared, shared_err = load_both(ctx)
         local chosen
-        for _, p in ipairs(list) do
-          if p.id == id then chosen = p end
+        for _, list in ipairs({ own or {}, shared or {} }) do
+          for _, p in ipairs(list) do
+            if p.id == id then chosen = p end
+          end
         end
-        if not chosen then error("that prompt is no longer in the file", 0) end
-        local key = path .. "\n" .. id
+        if not chosen then error(own_err or shared_err or "that prompt is no longer in the file", 0) end
+        local key = sent_key(ctx, id)
         -- So holding Enter down doesn't queue the prompt over and over.
         if sent[key] and os.time() - sent[key] < AGAIN then
           error("already sent; try again in a few seconds", 0)
@@ -184,5 +226,6 @@ return {
       end,
     },
     e = { label = "edit", run = edit },
+    E = { label = "edit repo", run = edit_repo },
   },
 }

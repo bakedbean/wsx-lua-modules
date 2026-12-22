@@ -167,8 +167,91 @@ test("other_workspaces_have_their_own_list", function()
   assert(find(mod.render(other, 80), "no prompts yet"))
 end)
 
+-- Writes the repo's prompt file into the config directory setup() made.
+local function repo_file(body)
+  local dir = H.env.XDG_CONFIG_HOME .. "/wsx/repo-prompts"
+  assert(os.execute(("mkdir -p '%s'"):format(dir)))
+  local f = assert(io.open(dir .. "/my repo", "wb")); f:write(body); f:close()
+end
+
+test("repo_prompts_follow_the_workspaces_own", function()
+  local mod = setup("refresh\n")
+  repo_file("Review = review the diff\n")
+  local lines = mod.render(CTX, 80)
+  local got = table.concat(H.texts(lines), "|")
+  assert(got == "refresh|every workspace in my repo|Review  review the diff", got)
+  assert(not lines[2].id and lines[3].id, "heading selectable, or prompt not")
+end)
+
+test("repo_prompts_show_in_every_workspace_of_the_repo_only", function()
+  local mod = setup()
+  repo_file("review\n")
+  local other = { repo = CTX.repo, workspace = { name = "x", path = "/wt/my repo/other" } }
+  for _, ctx in ipairs({ CTX, other }) do
+    local got = table.concat(H.texts(mod.render(ctx, 80)), "|")
+    assert(got == "every workspace in my repo|review", got)
+  end
+  local elsewhere = { repo = { name = "r2" }, workspace = { name = "x", path = "/wt/r2/other" } }
+  assert(not find(mod.render(elsewhere, 80), "review"))
+end)
+
+test("a_repo_prompt_goes_to_the_selected_workspace_and_is_marked_there", function()
+  local mod = setup()
+  repo_file("review\n")
+  local other = { repo = CTX.repo, workspace = { name = "x", path = "/wt/my repo/other" } }
+  mod.actions.enter.run(CTX, mod.render(CTX, 80)[2].id)
+  assert(read(H.env.WSX_SENT) == "review", read(H.env.WSX_SENT))
+  local call = read(H.env.WSX_CALLS)
+  assert(call:find("--workspace my repo/weekly-report primary", 1, true), call)
+  assert(H.text(mod.render(CTX, 80)[2]):find("^✓ "), "no sent mark")
+  assert(H.text(mod.render(other, 80)[2]) == "review", "marked in another workspace")
+  mod.actions.enter.run(other, mod.render(other, 80)[2].id)
+  assert(read(H.env.WSX_CALLS):find("my repo/x primary", 1, true), "not sent to the other workspace")
+end)
+
+test("a_prompt_in_both_lists_shows_once", function()
+  local mod = setup("Mine = review\n")
+  repo_file("Theirs = review\n")
+  local got = table.concat(H.texts(mod.render(CTX, 80)), "|")
+  assert(got == "Mine  review", got)
+end)
+
+test("one_unreadable_list_leaves_the_other_working", function()
+  for _, bad in ipairs({ "/prompts/", "/repo-prompts/" }) do
+    local mod = setup("mine\n")
+    repo_file("shared\n")
+    local real = wsx.read_file
+    wsx.read_file = function(path)
+      if path:find(bad, 1, true) then return nil, "Permission denied" end
+      return real(path)
+    end
+    local lines = mod.render(CTX, 80)
+    local good = find(lines, bad == "/prompts/" and "shared" or "mine")
+    local ok, e = pcall(function() mod.actions.enter.run(CTX, good.id) end)
+    wsx.read_file = real
+    assert(find(lines, "Permission denied"), bad .. ": no error shown")
+    assert(ok, tostring(e))
+  end
+end)
+
+test("shift_e_creates_and_opens_the_repos_file", function()
+  local mod = setup("refresh\n")
+  mod.actions.E.run(CTX, mod.render(CTX, 80)[1].id)
+  local path = H.env.XDG_CONFIG_HOME .. "/wsx/repo-prompts/my repo"
+  assert(read(path):find("every workspace in this repo", 1, true), read(path))
+  local opened = H.opened()
+  for _ = 1, 20 do -- on Linux the opener runs in the background
+    if #opened > 0 then break end
+    os.execute("sleep 0.1")
+    opened = H.opened()
+  end
+  assert(opened[#opened] == path, table.concat(opened, " "))
+  assert(#mod.render(CTX, 80) == 1, "template shows as prompts")
+end)
+
 test("rows_fit_the_width", function()
   local mod = setup("Réfresh = " .. ("é"):rep(200) .. "\n" .. ("x"):rep(200) .. "\n")
+  repo_file(("y"):rep(200) .. "\n")
   for _, w in ipairs({ 1, 5, 9, 10, 40 }) do
     for _, l in ipairs(mod.render(CTX, w)) do
       assert(utf8.len(H.text(l)) <= w, ("%d wide: %s"):format(w, H.text(l)))
